@@ -1,0 +1,19 @@
+# HostPilot 配置文件示例
+# 复制到 /etc/hostpilot/config.toml 并按需修改。
+
+listen = "127.0.0.1:8080"
+username = "admin"
+
+# 由 `hostpilot hash-password` 生成，必须是 Argon2id 散列
+password_hash = "$argon2id$v=19$m=19456,t=2,p=1$REPLACE_ME"
+
+session_ttl_hours = 12
+
+# Docker daemon socket（本机默认 /var/run/docker.sock）
+docker_socket = "/var/run/docker.sock"
+
+# Docker API 版本，默认 1.45（Docker 24+ 均支持）
+docker_api_version = "1.45"
+
+# 若反代统一为 HTTPS，可设为 true 让会话 Cookie 带 Secure
+cookie_secure = false

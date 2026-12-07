@@ -1,0 +1,21 @@
+[Unit]
+Description=HostPilot - Linux host operations console
+Documentation=https://github.com/
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/local/bin/hostpilot serve --config /etc/hostpilot/config.toml
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=10
+Environment=RUST_LOG=info
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

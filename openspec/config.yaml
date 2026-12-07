@@ -1,0 +1,20 @@
+schema: spec-driven
+
+# Project context (optional)
+# This is shown to AI when creating artifacts.
+# Add your tech stack, conventions, style guides, domain knowledge, etc.
+context: |
+  Tech stack: Rust (axum, tokio, bollard, rust-embed) + Vue 3 + TypeScript + Vite + Element Plus.
+  Development: source lives on Windows; builds and runtime verification run in WSL Ubuntu 22.04 (systemd enabled).
+  Deployment target: Linux + systemd, single binary, listening on 127.0.0.1:8080 behind a TLS reverse proxy.
+  Frontend UI is Chinese.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours

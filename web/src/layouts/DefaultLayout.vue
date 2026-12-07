@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { http } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const router = useRouter()
+const hostname = ref('')
+
+onMounted(async () => {
+  try {
+    const { data } = await http.get('/api/system/info')
+    hostname.value = data.hostname
+  } catch {
+    hostname.value = ''
+  }
+})
+
+async function logout() {
+  await auth.logout()
+  router.push('/login')
+}
+</script>
+
+<template>
+  <el-container style="height: 100%">
+    <el-aside width="200px" style="background: #1f2d3d">
+      <div class="brand">HostPilot</div>
+      <el-menu
+        :default-active="$route.path"
+        router
+        background-color="#1f2d3d"
+        text-color="#c0c4cc"
+        active-text-color="#409eff"
+      >
+        <el-menu-item index="/">概览</el-menu-item>
+        <el-menu-item index="/services">服务</el-menu-item>
+        <el-menu-item index="/containers">容器</el-menu-item>
+        <el-menu-item index="/images">镜像</el-menu-item>
+        <el-menu-item index="/networks">网络与卷</el-menu-item>
+      </el-menu>
+    </el-aside>
+    <el-container>
+      <el-header
+        style="
+          background: #fff;
+          border-bottom: 1px solid #e4e7ed;
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 16px;
+        "
+      >
+        <span class="muted">{{ hostname }}</span>
+        <el-dropdown>
+          <span style="cursor: pointer">{{ auth.username }}</span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </el-header>
+      <el-main>
+        <router-view />
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<style scoped>
+.brand {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+</style>

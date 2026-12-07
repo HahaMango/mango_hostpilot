@@ -56,7 +56,8 @@ pub fn router(state: SharedState) -> Router {
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth_middleware,
-        ));
+        ))
+        .layer(middleware::from_fn(sse_headers));
 
     let assets = Router::new()
         .fallback(static_handler)
@@ -67,6 +68,24 @@ pub fn router(state: SharedState) -> Router {
         .merge(assets)
         .layer(middleware::from_fn(security_headers))
         .with_state(state)
+}
+
+async fn sse_headers(req: Request, next: Next) -> Response {
+    let mut response = next.run(req).await;
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"))
+    {
+        response
+            .headers_mut()
+            .insert("x-accel-buffering", "no".parse().unwrap());
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
+    }
+    response
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {

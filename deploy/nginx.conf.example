@@ -2,8 +2,7 @@
 # 关键点：SSE 需要关闭 buffering 与缓存，并放宽读超时。
 
 server {
-    listen 443 ssl;
-    http2 on;
+    listen 443 ssl http2;
     server_name hostpilot.example.com;
 
     ssl_certificate     /etc/letsencrypt/live/hostpilot.example.com/fullchain.pem;

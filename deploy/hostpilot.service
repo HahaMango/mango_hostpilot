@@ -2,8 +2,7 @@
 Description=HostPilot - Linux host operations console
 Documentation=https://github.com/
 After=network-online.target docker.service
-Wants=network-online.target
-Requires=docker.service
+Wants=network-online.target docker.service
 
 [Service]
 Type=simple

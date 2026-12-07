@@ -7,7 +7,7 @@ use futures::StreamExt;
 use std::convert::Infallible;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 pub fn sse<S>(stream: S) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>>
@@ -34,6 +34,8 @@ pub fn journal_stream(
             .kill_on_drop(true);
         match command.spawn() {
             Ok(mut child) => {
+                let mut stderr = child.stderr.take();
+                let mut read_error = None;
                 if let Some(stdout) = child.stdout.take() {
                     let mut lines = BufReader::new(stdout).lines();
                     loop {
@@ -46,15 +48,36 @@ pub fn journal_stream(
                             }
                             Ok(None) => break,
                             Err(err) => {
-                                yield Ok(Event::default()
-                                    .event("error")
-                                    .data(err.to_string()));
+                                read_error = Some(err.to_string());
                                 break;
                             }
                         }
                     }
                 }
-                let _ = child.wait().await;
+                let mut detail = String::new();
+                if let Some(stderr) = stderr.as_mut() {
+                    let mut buf = Vec::new();
+                    if stderr.read_to_end(&mut buf).await.is_ok() {
+                        detail = String::from_utf8_lossy(&buf).trim().to_string();
+                    }
+                }
+                if let Some(err) = read_error {
+                    yield Ok(Event::default().event("error").data(err));
+                    let _ = child.start_kill();
+                    let _ = child.wait().await;
+                } else {
+                    match child.wait().await {
+                        Ok(status) if !status.success() => {
+                            let message = if detail.is_empty() {
+                                format!("journalctl 异常退出（{}）", status.code().unwrap_or(-1))
+                            } else {
+                                detail
+                            };
+                            yield Ok(Event::default().event("error").data(message));
+                        }
+                        _ => {}
+                    }
+                }
             }
             Err(err) => {
                 yield Ok(Event::default().event("error").data(err.to_string()));

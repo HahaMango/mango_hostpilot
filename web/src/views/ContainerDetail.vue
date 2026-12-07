@@ -44,6 +44,10 @@ function startStream() {
       scrollToBottom()
     },
     (message) => ElMessage.error(message),
+    () => {
+      handle = null
+      streaming.value = false
+    },
   )
 }
 

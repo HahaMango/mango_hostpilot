@@ -19,16 +19,14 @@ pub type SharedState = Arc<AppState>;
 impl AppState {
     pub async fn new(config: Config) -> Result<Self, String> {
         let ttl = std::time::Duration::from_secs(config.session_ttl_hours.max(1) * 3600);
-        let (docker, docker_error) = match crate::docker::connect(
-            &config.docker_socket,
-            &config.docker_api_version,
-        ) {
-            Ok(client) => (Some(client), None),
-            Err(err) => {
-                tracing::warn!("Docker 不可用: {err}");
-                (None, Some(err))
-            }
-        };
+        let (docker, docker_error) =
+            match crate::docker::connect(&config.docker_socket, &config.docker_api_version) {
+                Ok(client) => (Some(client), None),
+                Err(err) => {
+                    tracing::warn!("Docker 不可用: {err}");
+                    (None, Some(err))
+                }
+            };
         Ok(Self {
             config,
             sessions: SessionStore::new(ttl),

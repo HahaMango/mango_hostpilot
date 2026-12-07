@@ -110,12 +110,11 @@ impl LoginLimiter {
     pub fn check(&self, ip: IpAddr) -> Result<(), u64> {
         let now = Instant::now();
         let map = self.inner.lock().unwrap();
-        if let Some(entry) = map.get(&ip) {
-            if let Some(until) = entry.locked_until {
-                if until > now {
-                    return Err((until - now).as_secs().max(1));
-                }
-            }
+        if let Some(entry) = map.get(&ip)
+            && let Some(until) = entry.locked_until
+            && until > now
+        {
+            return Err((until - now).as_secs().max(1));
         }
         Ok(())
     }

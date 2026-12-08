@@ -220,7 +220,7 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
         .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
         .unwrap_or(0.0) as u64;
 
-    let docker = state.docker_status();
+    let docker = state.docker_status().await;
 
     Json(json!({
         "hostname": hostname,

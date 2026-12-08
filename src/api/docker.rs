@@ -69,7 +69,7 @@ async fn list_containers(
     State(state): State<SharedState>,
     Query(query): Query<ContainersQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     let containers =
         crate::docker::containers(docker, query.all.unwrap_or(false), query.q.as_deref()).await?;
     Ok(Json(json!({ "containers": containers })))
@@ -79,12 +79,12 @@ async fn inspect_container(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     Ok(Json(crate::docker::inspect_container(docker, &id).await?))
 }
 
 async fn run_action(state: &SharedState, id: &str, action: &str) -> Result<StatusCode, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     crate::docker::container_action(docker, id, action).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -129,7 +129,7 @@ async fn remove_container(
     Path(id): Path<String>,
     Query(query): Query<RemoveContainerQuery>,
 ) -> Result<StatusCode, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     crate::docker::remove_container(
         docker,
         &id,
@@ -145,7 +145,7 @@ async fn container_logs(
     Path(id): Path<String>,
     Query(query): Query<LogsQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     let requested = query.lines.unwrap_or(200).max(1);
     let truncated = requested > 2000;
     let lines = requested.min(2000);
@@ -176,14 +176,14 @@ async fn container_logs_stream(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let docker = state.docker()?.clone();
+    let docker = state.docker().await?.clone();
     Ok(stream::sse(stream::docker_log_stream(
         docker, id, true, 100,
     )))
 }
 
 async fn list_images(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     Ok(Json(json!({
         "images": crate::docker::images(docker).await?,
     })))
@@ -194,7 +194,7 @@ async fn remove_image(
     Path(id): Path<String>,
     Query(query): Query<RemoveImageQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     let result = crate::docker::remove_image(docker, &id, query.force.unwrap_or(false)).await?;
     Ok(Json(json!({ "deleted": result })))
 }
@@ -207,12 +207,12 @@ async fn pull_image(
     if image.is_empty() {
         return Err(AppError::bad_request("缺少 image 参数"));
     }
-    let docker = state.docker()?.clone();
+    let docker = state.docker().await?.clone();
     Ok(stream::sse(stream::image_pull_stream(docker, image)))
 }
 
 async fn list_networks(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     Ok(Json(json!({
         "networks": crate::docker::networks(docker).await?,
     })))
@@ -222,13 +222,13 @@ async fn remove_network(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     crate::docker::remove_network(docker, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_volumes(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     Ok(Json(json!({
         "volumes": crate::docker::volumes(docker).await?,
     })))
@@ -238,12 +238,12 @@ async fn remove_volume(
     State(state): State<SharedState>,
     Path(name): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     crate::docker::remove_volume(docker, &name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn summary(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {
-    let docker = state.docker()?;
+    let docker = state.docker().await?;
     Ok(Json(crate::docker::summary(docker).await?))
 }

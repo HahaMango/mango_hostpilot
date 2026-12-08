@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { http } from '@/api/http'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 interface SystemInfo {
   hostname: string
@@ -22,7 +23,6 @@ interface DockerSummary {
 const info = ref<SystemInfo | null>(null)
 const systemdSummary = ref({ failed: 0, total: 0 })
 const dockerSummary = ref<DockerSummary | null>(null)
-let timer: number | undefined
 
 async function load() {
   const [infoRes, systemdRes] = await Promise.allSettled([
@@ -52,13 +52,11 @@ function formatUptime(seconds: number) {
   return `${days} 天 ${hours} 小时 ${minutes} 分`
 }
 
+const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 3000)
+
 onMounted(() => {
   load()
-  timer = window.setInterval(load, 3000)
-})
-
-onBeforeUnmount(() => {
-  if (timer) window.clearInterval(timer)
+  startAutoRefresh()
 })
 </script>
 
@@ -66,7 +64,7 @@ onBeforeUnmount(() => {
   <div>
     <div class="page-header">
       <h2>概览</h2>
-      <span class="muted">每 3 秒自动刷新</span>
+      <span v-if="autoRefresh" class="muted">每 3 秒自动刷新</span>
     </div>
 
     <div class="stat-grid" v-if="info">

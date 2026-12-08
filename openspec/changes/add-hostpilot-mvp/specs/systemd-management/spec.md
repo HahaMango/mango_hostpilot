@@ -5,7 +5,16 @@
 
 #### Scenario: 默认列表
 - **WHEN** 已认证客户端请求 `GET /api/systemd/units`
-- **THEN** 返回已加载单元数组，每项包含 `name`、`load`、`active`、`sub`、`description`、`unit_file_state`
+- **THEN** 返回已加载单元数组，每项包含 `name`、`load`、`active`、`sub`、`description`、`unit_file_state`、`fragment_path`、`origin`
+
+#### Scenario: 单元来源标记
+- **WHEN** 单元的单元文件路径可读
+- **THEN** `origin` 按路径归类：`/etc`、`/usr/local` 及其他非系统目录为 `local`；`/usr/lib/systemd`、`/lib/systemd` 为 `vendor`；`/run` 为 `runtime`；无单元文件（not-found 或 masked）为 `none`
+- **AND** snapd 托管的 `snap.*`、`snap-*` 单元即使单元文件位于 `/etc` 也归为 `vendor`
+
+#### Scenario: 读取单元文件路径失败
+- **WHEN** 批量 `systemctl show` 执行失败或返回空
+- **THEN** 列表仍返回 200，各项 `fragment_path` 为空、`origin` 为 `none`
 
 #### Scenario: 关键字过滤
 - **WHEN** 请求带 `q=nginx`
@@ -47,3 +56,14 @@
 #### Scenario: 开启自启
 - **WHEN** POST `/api/systemd/units/nginx.service/enable` 且 `now=true`
 - **THEN** 执行 `systemctl enable --now nginx.service` 并返回最新 `unit_file_state`
+
+### Requirement: 系统服务过滤
+服务页 SHALL 提供“隐藏系统服务”开关，默认开启，开启时仅显示 `origin` 为 `local` 的单元，并展示已隐藏数量与每个单元的来源标签。
+
+#### Scenario: 默认隐藏系统服务
+- **WHEN** 用户首次打开服务页
+- **THEN** 仅显示 `origin` 为 `local` 的单元，页头显示单元总数与已隐藏数量
+
+#### Scenario: 关闭过滤
+- **WHEN** 用户关闭“隐藏系统服务”开关
+- **THEN** 显示全部单元，且该选择被记住，下次打开仍保持关闭

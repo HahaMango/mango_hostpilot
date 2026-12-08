@@ -29,6 +29,7 @@
 - [x] 3.5 操作接口 `start/stop/restart/reload`，成功后回读状态，失败返回 502 + stderr 摘要
 - [x] 3.6 `enable/disable` 支持 `now` 参数
 - [x] 3.7 `GET /api/systemd/summary`：失败单元数与总数
+- [x] 3.8 `GET /api/systemd/units` 增加 `fragment_path` 与 `origin`（`local`/`vendor`/`runtime`/`none`）：批量 `systemctl show` 读取单元文件路径，失败降级为 `none`；`summary` 跳过该步骤
 
 ## 4. Docker 能力
 
@@ -41,6 +42,7 @@
 - [x] 4.7 卷列表与删除（使用中返回 409）
 - [x] 4.8 `GET /api/docker/summary`：按状态统计容器数
 - [x] 4.9 `GET /api/system/info`：主机、systemd、docker 版本与可达性，单项失败不影响整体
+- [x] 4.10 Docker 可用性探测：启动探测 + 后台定时 `/_ping` 探测并缓存状态，`/api/system/info` 与 Docker 路由读缓存快速失败，daemon 恢复自动可用；请求/探测超时可配置
 
 ## 5. SSE 实时通道
 
@@ -65,6 +67,7 @@
 - [x] 6.10 `useEventStream.ts`：EventSource 封装、错误提示、离开页面关闭连接
 - [x] 6.11 镜像页：列表、删除确认、拉取输入框与进度展示
 - [x] 6.12 网络与卷页：列表与删除确认，冲突错误提示
+- [x] 6.13 服务页“隐藏系统服务”开关：默认开启、`localStorage` 记忆、来源标签与已隐藏数量，空结果提示
 
 ## 7. 交付与文档
 

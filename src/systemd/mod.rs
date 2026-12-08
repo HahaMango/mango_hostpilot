@@ -117,11 +117,94 @@ impl Systemd {
         map
     }
 
+    const UNIT_TYPES: [&'static str; 11] = [
+        "service",
+        "socket",
+        "timer",
+        "mount",
+        "automount",
+        "swap",
+        "path",
+        "slice",
+        "scope",
+        "target",
+        "device",
+    ];
+
+    /// 批量读取单元文件路径。`systemctl show` 失败时返回空映射，调用方按“无单元文件”处理。
+    async fn fragment_paths(&self) -> HashMap<String, String> {
+        let patterns: Vec<String> = Self::UNIT_TYPES
+            .iter()
+            .map(|unit_type| format!("*.{unit_type}"))
+            .collect();
+        let mut args: Vec<&str> = vec![
+            "show",
+            "--all",
+            "--no-pager",
+            "--property=Id,FragmentPath",
+            "--",
+        ];
+        args.extend(patterns.iter().map(String::as_str));
+        let Ok(output) = Command::new("systemctl").args(&args).output().await else {
+            return HashMap::new();
+        };
+        if !output.status.success() {
+            return HashMap::new();
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut map = HashMap::new();
+        let mut current: Option<&str> = None;
+        for line in text.lines() {
+            if line.trim().is_empty() {
+                current = None;
+                continue;
+            }
+            if let Some(id) = line.strip_prefix("Id=") {
+                current = Some(id);
+            } else if let Some(path) = line.strip_prefix("FragmentPath=")
+                && let Some(id) = current
+                && !path.is_empty()
+            {
+                map.insert(id.to_string(), path.to_string());
+            }
+        }
+        map
+    }
+
+    fn classify_origin(name: &str, load: &str, fragment_path: &str) -> &'static str {
+        if matches!(load, "not-found" | "masked") || fragment_path.is_empty() {
+            return "none";
+        }
+        // snapd 会把挂载单元与应用程序单元写进 /etc，仍属系统托管
+        if name.starts_with("snap.") || name.starts_with("snap-") {
+            return "vendor";
+        }
+        if fragment_path.starts_with("/run/") {
+            "runtime"
+        } else if fragment_path.starts_with("/usr/lib/systemd/")
+            || fragment_path.starts_with("/lib/systemd/")
+        {
+            "vendor"
+        } else {
+            "local"
+        }
+    }
+
     pub async fn units(
         &self,
         unit_type: Option<&str>,
         state: Option<&str>,
         q: Option<&str>,
+    ) -> Result<Vec<Value>, AppError> {
+        self.units_with_source(unit_type, state, q, true).await
+    }
+
+    async fn units_with_source(
+        &self,
+        unit_type: Option<&str>,
+        state: Option<&str>,
+        q: Option<&str>,
+        with_source: bool,
     ) -> Result<Vec<Value>, AppError> {
         let mut owned: Vec<String> = vec!["list-units".into(), "--all".into(), "--no-pager".into()];
         if self.supports_json() {
@@ -139,6 +222,11 @@ impl Systemd {
         let args: Vec<&str> = owned.iter().map(String::as_str).collect();
         let text = self.run(&args).await?;
         let states = self.unit_file_states().await;
+        let paths = if with_source {
+            self.fragment_paths().await
+        } else {
+            HashMap::new()
+        };
 
         let keyword = q.unwrap_or_default().to_lowercase();
         let mut units: Vec<Value> = Vec::new();
@@ -157,13 +245,17 @@ impl Systemd {
                     {
                         continue;
                     }
+                    let fragment_path = paths.get(name).cloned().unwrap_or_default();
+                    let load = item.get("load").and_then(Value::as_str).unwrap_or_default();
                     units.push(json!({
                         "name": name,
-                        "load": item.get("load").and_then(Value::as_str).unwrap_or_default(),
+                        "load": load,
                         "active": item.get("active").and_then(Value::as_str).unwrap_or_default(),
                         "sub": item.get("sub").and_then(Value::as_str).unwrap_or_default(),
                         "description": description,
                         "unit_file_state": states.get(name).cloned().unwrap_or_default(),
+                        "fragment_path": fragment_path,
+                        "origin": Self::classify_origin(name, load, &fragment_path),
                     }));
                 }
             }
@@ -186,6 +278,7 @@ impl Systemd {
                 {
                     continue;
                 }
+                let fragment_path = paths.get(name).cloned().unwrap_or_default();
                 units.push(json!({
                     "name": name,
                     "load": load,
@@ -193,6 +286,8 @@ impl Systemd {
                     "sub": sub,
                     "description": description,
                     "unit_file_state": states.get(name).cloned().unwrap_or_default(),
+                    "fragment_path": fragment_path,
+                    "origin": Self::classify_origin(name, load, &fragment_path),
                 }));
             }
         }
@@ -257,7 +352,7 @@ impl Systemd {
     }
 
     pub async fn summary(&self) -> Result<Value, AppError> {
-        let units = self.units(None, None, None).await?;
+        let units = self.units_with_source(None, None, None, false).await?;
         let failed = units
             .iter()
             .filter(|unit| unit.get("active").and_then(Value::as_str) == Some("failed"))

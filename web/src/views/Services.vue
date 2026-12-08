@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 
@@ -10,7 +10,11 @@ interface Unit {
   sub: string
   description: string
   unit_file_state: string
+  fragment_path?: string
+  origin?: string
 }
+
+const HIDE_SYSTEM_KEY = 'hostpilot.hideSystemServices'
 
 const router = useRouter()
 const units = ref<Unit[]>([])
@@ -18,6 +22,27 @@ const loading = ref(false)
 const keyword = ref('')
 const state = ref('')
 const actLoading = ref('')
+const hideSystem = ref(localStorage.getItem(HIDE_SYSTEM_KEY) !== 'false')
+
+const visibleUnits = computed(() =>
+  hideSystem.value
+    ? units.value.filter((unit) => (unit.origin ?? 'local') === 'local')
+    : units.value,
+)
+const hiddenCount = computed(() => units.value.length - visibleUnits.value.length)
+
+const origins: Record<string, { label: string; type: 'info' | 'success' | 'warning' | 'danger' }> = {
+  local: { label: '自建', type: 'success' },
+  vendor: { label: '发行版', type: 'info' },
+  runtime: { label: '运行时', type: 'warning' },
+  none: { label: '未知', type: 'info' },
+}
+
+function originOf(unit: Unit) {
+  return origins[unit.origin ?? 'local'] ?? origins.none
+}
+
+watch(hideSystem, (value) => localStorage.setItem(HIDE_SYSTEM_KEY, String(value)))
 
 async function load() {
   loading.value = true
@@ -62,7 +87,13 @@ onMounted(load)
   <div>
     <div class="page-header">
       <h2>服务</h2>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span class="muted">
+          共 {{ units.length }} 个
+          <template v-if="hiddenCount > 0">· 已隐藏 {{ hiddenCount }} 个</template>
+        </span>
+        <el-button :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
 
     <div class="toolbar">
@@ -79,15 +110,24 @@ onMounted(load)
         <el-option label="inactive" value="inactive" />
         <el-option label="failed" value="failed" />
       </el-select>
+      <el-switch v-model="hideSystem" active-text="隐藏系统服务" />
       <el-button type="primary" @click="load">查询</el-button>
     </div>
 
-    <el-table :data="units" v-loading="loading" size="small" stripe>
-      <el-table-column prop="name" label="单元" min-width="220">
+    <el-table :data="visibleUnits" v-loading="loading" size="small" stripe>
+      <el-table-column prop="name" label="单元" min-width="260">
         <template #default="{ row }">
           <el-link type="primary" @click="router.push(`/services/${encodeURIComponent(row.name)}`)">
             {{ row.name }}
           </el-link>
+          <el-tooltip
+            :content="row.fragment_path || '无单元文件（not-found 或 masked）'"
+            placement="top"
+          >
+            <el-tag :type="originOf(row).type" size="small" effect="plain" style="margin-left: 6px">
+              {{ originOf(row).label }}
+            </el-tag>
+          </el-tooltip>
         </template>
       </el-table-column>
       <el-table-column prop="description" label="描述" min-width="220" show-overflow-tooltip />
@@ -131,6 +171,15 @@ onMounted(load)
           </el-button>
         </template>
       </el-table-column>
+      <template #empty>
+        <span class="muted">
+          {{
+            units.length > 0
+              ? '当前过滤条件隐藏了全部服务，可关闭“隐藏系统服务”查看'
+              : '没有匹配的服务'
+          }}
+        </span>
+      </template>
     </el-table>
   </div>
 </template>

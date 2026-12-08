@@ -220,20 +220,7 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
         .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
         .unwrap_or(0.0) as u64;
 
-    let (docker_version, docker_available, docker_error) = match state.docker.as_ref() {
-        Some(docker) => match crate::docker::version(docker).await {
-            Ok(value) => value,
-            Err(err) => (String::new(), false, Some(err.message)),
-        },
-        None => (
-            String::new(),
-            false,
-            state
-                .docker_error
-                .clone()
-                .or_else(|| Some("Docker daemon 不可用".to_string())),
-        ),
-    };
+    let docker = state.docker_status();
 
     Json(json!({
         "hostname": hostname,
@@ -245,9 +232,9 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
             "version_major": state.systemd.major(),
         },
         "docker": {
-            "available": docker_available,
-            "version": docker_version,
-            "error": docker_error,
+            "available": docker.available,
+            "version": docker.version,
+            "error": docker.error,
         },
     }))
 }

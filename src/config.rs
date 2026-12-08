@@ -17,6 +17,15 @@ pub struct Config {
     /// Docker API 版本；默认 1.45，兼容 Docker 24+，过新的版本会被旧 daemon 拒绝
     #[serde(default = "default_docker_api_version")]
     pub docker_api_version: String,
+    /// 单次 Docker 请求超时（秒），只覆盖到收到响应头之前，不会截断日志流
+    #[serde(default = "default_docker_request_timeout_secs")]
+    pub docker_request_timeout_secs: u64,
+    /// Docker 可用性探测间隔（秒）
+    #[serde(default = "default_docker_probe_interval_secs")]
+    pub docker_probe_interval_secs: u64,
+    /// 单次 Docker 探测超时（毫秒）
+    #[serde(default = "default_docker_probe_timeout_ms")]
+    pub docker_probe_timeout_ms: u64,
     #[serde(default)]
     pub cookie_secure: bool,
 }
@@ -41,6 +50,18 @@ fn default_docker_api_version() -> String {
     "1.45".to_string()
 }
 
+fn default_docker_request_timeout_secs() -> u64 {
+    15
+}
+
+fn default_docker_probe_interval_secs() -> u64 {
+    10
+}
+
+fn default_docker_probe_timeout_ms() -> u64 {
+    1500
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
@@ -56,6 +77,15 @@ impl Config {
         })?;
         if self.username.trim().is_empty() {
             return Err("配置项 username 不能为空".to_string());
+        }
+        if self.docker_request_timeout_secs == 0 {
+            return Err("配置项 docker_request_timeout_secs 必须大于 0".to_string());
+        }
+        if self.docker_probe_interval_secs == 0 {
+            return Err("配置项 docker_probe_interval_secs 必须大于 0".to_string());
+        }
+        if self.docker_probe_timeout_ms == 0 {
+            return Err("配置项 docker_probe_timeout_ms 必须大于 0".to_string());
         }
         Ok(())
     }

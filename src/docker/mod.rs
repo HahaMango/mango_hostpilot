@@ -7,13 +7,124 @@ use bollard::query_parameters::{
     StopContainerOptionsBuilder,
 };
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 pub type DockerClient = Arc<Docker>;
 
-pub fn connect(socket: &str, api_version: &str) -> Result<DockerClient, String> {
+#[derive(Debug, Clone)]
+pub struct DockerStatus {
+    pub available: bool,
+    pub version: String,
+    pub error: Option<String>,
+}
+
+/// Docker daemon 状态：启动时探测一次，之后按间隔在后台探测并缓存结果。
+/// 请求路径只读缓存，daemon 挂掉时立即返回 503，不再等单次请求超时。
+pub struct DockerMonitor {
+    client: DockerClient,
+    status: RwLock<DockerStatus>,
+    probe_timeout: Duration,
+    probe_interval: Duration,
+}
+
+impl DockerMonitor {
+    pub fn new(
+        socket: &str,
+        api_version: &str,
+        request_timeout_secs: u64,
+        probe_interval_secs: u64,
+        probe_timeout_ms: u64,
+    ) -> Result<Self, String> {
+        let client = connect(socket, api_version, request_timeout_secs)?;
+        Ok(Self {
+            client,
+            status: RwLock::new(DockerStatus {
+                available: false,
+                version: String::new(),
+                error: Some("Docker 状态尚未探测".to_string()),
+            }),
+            probe_timeout: Duration::from_millis(probe_timeout_ms.max(1)),
+            probe_interval: Duration::from_secs(probe_interval_secs.max(1)),
+        })
+    }
+
+    pub fn client(&self) -> &DockerClient {
+        &self.client
+    }
+
+    pub fn status(&self) -> DockerStatus {
+        self.status
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn set_status(&self, status: &DockerStatus) {
+        *self
+            .status
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = status.clone();
+    }
+
+    /// 探测一次：`/_ping` 判定可用性，成功后顺带取版本号；任一步超时都视为不可用。
+    pub async fn probe(&self) -> DockerStatus {
+        let next = match tokio::time::timeout(self.probe_timeout, self.client.ping()).await {
+            Err(_) => DockerStatus {
+                available: false,
+                version: String::new(),
+                error: Some("Docker daemon 探测超时".to_string()),
+            },
+            Ok(Err(err)) => DockerStatus {
+                available: false,
+                version: String::new(),
+                error: Some(format!("Docker daemon 不可用: {err}")),
+            },
+            Ok(Ok(_)) => {
+                let version = tokio::time::timeout(self.probe_timeout, self.client.version())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .and_then(|info| info.version)
+                    .unwrap_or_default();
+                DockerStatus {
+                    available: true,
+                    version,
+                    error: None,
+                }
+            }
+        };
+
+        let previous = self.status();
+        if previous.available != next.available {
+            if next.available {
+                tracing::info!("Docker daemon 已恢复（版本 {}）", next.version);
+            } else {
+                tracing::warn!("{}", next.error.as_deref().unwrap_or("Docker 状态未知"));
+            }
+        }
+        self.set_status(&next);
+        next
+    }
+
+    pub async fn probe_loop(self: Arc<Self>) {
+        let mut ticker = tokio::time::interval(self.probe_interval);
+        ticker.tick().await; // 启动时已探测，跳过立即触发的第一次 tick
+        loop {
+            ticker.tick().await;
+            self.probe().await;
+        }
+    }
+}
+
+pub fn connect(
+    socket: &str,
+    api_version: &str,
+    request_timeout_secs: u64,
+) -> Result<DockerClient, String> {
     let version = parse_client_version(api_version)?;
-    let docker = Docker::connect_with_unix(socket, 30, &version)
+    // bollard 的超时覆盖到收到响应头之前，不会截断日志与拉取流
+    let docker = Docker::connect_with_unix(socket, request_timeout_secs.max(1), &version)
         .map_err(|e| format!("初始化 Docker 客户端失败: {e}"))?;
     Ok(Arc::new(docker))
 }
@@ -302,19 +413,6 @@ pub async fn summary(docker: &Docker) -> Result<Value, AppError> {
         "created": created,
         "total": list.len(),
     }))
-}
-
-pub async fn version(docker: &Docker) -> Result<(String, bool, Option<String>), AppError> {
-    match docker.version().await {
-        Ok(version) => Ok((version.version.unwrap_or_default(), true, None)),
-        Err(err) => {
-            let reason = match err {
-                bollard::errors::Error::DockerResponseServerError { message, .. } => message,
-                other => other.to_string(),
-            };
-            Ok((String::new(), false, Some(reason)))
-        }
-    }
 }
 
 pub fn log_stream_options(follow: bool, tail: u32) -> LogsOptions {

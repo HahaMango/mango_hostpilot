@@ -36,6 +36,8 @@ sudoedit /etc/hostpilot/config.toml     # 填入 password_hash
 
 启动时若 `password_hash` 不是合法 Argon2 散列，进程会直接退出。
 
+Docker 状态由启动探测 + 后台定时探测（`docker_probe_interval_secs`、`docker_probe_timeout_ms`）维护并缓存；daemon 不可用时 Docker 相关接口立即返回 503，恢复后自动可用，无需重启进程。单次 Docker 请求超时由 `docker_request_timeout_secs` 控制。
+
 ## 安装与运行
 
 ```bash

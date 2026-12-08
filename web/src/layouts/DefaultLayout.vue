@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
@@ -7,14 +7,26 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 const router = useRouter()
 const hostname = ref('')
+const dockerAvailable = ref(true)
+let timer: number | undefined
 
-onMounted(async () => {
+async function loadInfo() {
   try {
-    const { data } = await http.get('/api/system/info')
+    const { data } = await http.get('/api/system/info', { silent: true })
     hostname.value = data.hostname
+    dockerAvailable.value = Boolean(data.docker?.available)
   } catch {
     hostname.value = ''
   }
+}
+
+onMounted(() => {
+  loadInfo()
+  timer = window.setInterval(loadInfo, 5000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) window.clearInterval(timer)
 })
 
 async function logout() {
@@ -36,9 +48,12 @@ async function logout() {
       >
         <el-menu-item index="/">概览</el-menu-item>
         <el-menu-item index="/services">服务</el-menu-item>
-        <el-menu-item index="/containers">容器</el-menu-item>
-        <el-menu-item index="/images">镜像</el-menu-item>
-        <el-menu-item index="/networks">网络与卷</el-menu-item>
+        <el-sub-menu index="docker" :disabled="!dockerAvailable">
+          <template #title>Docker</template>
+          <el-menu-item index="/containers">容器</el-menu-item>
+          <el-menu-item index="/images">镜像</el-menu-item>
+          <el-menu-item index="/networks">网络与卷</el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
     <el-container>

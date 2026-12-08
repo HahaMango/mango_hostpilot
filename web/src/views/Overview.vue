@@ -11,20 +11,38 @@ interface SystemInfo {
   docker: { available: boolean; version: string; error?: string }
 }
 
+interface DockerSummary {
+  running: number
+  exited: number
+  paused: number
+  created: number
+  total: number
+}
+
 const info = ref<SystemInfo | null>(null)
 const systemdSummary = ref({ failed: 0, total: 0 })
-const dockerSummary = ref({ running: 0, exited: 0, paused: 0, created: 0, total: 0 })
+const dockerSummary = ref<DockerSummary | null>(null)
 let timer: number | undefined
 
 async function load() {
-  const [infoRes, systemdRes, dockerRes] = await Promise.allSettled([
-    http.get('/api/system/info'),
-    http.get('/api/systemd/summary'),
-    http.get('/api/docker/summary'),
+  const [infoRes, systemdRes] = await Promise.allSettled([
+    http.get('/api/system/info', { silent: true }),
+    http.get('/api/systemd/summary', { silent: true }),
   ])
   if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
   if (systemdRes.status === 'fulfilled') systemdSummary.value = systemdRes.value.data
-  if (dockerRes.status === 'fulfilled') dockerSummary.value = dockerRes.value.data
+
+  // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
+  if (!info.value?.docker.available) {
+    dockerSummary.value = null
+    return
+  }
+  try {
+    const { data } = await http.get('/api/docker/summary', { silent: true })
+    dockerSummary.value = data
+  } catch {
+    dockerSummary.value = null
+  }
 }
 
 function formatUptime(seconds: number) {
@@ -53,24 +71,24 @@ onBeforeUnmount(() => {
 
     <div class="stat-grid" v-if="info">
       <el-card>
-        <div class="muted">主机名</div>
+        <div class="stat-label">主机名</div>
         <div class="stat-value">{{ info.hostname }}</div>
       </el-card>
       <el-card>
-        <div class="muted">运行时长</div>
-        <div class="stat-value" style="font-size: 18px">
-          {{ formatUptime(info.uptime_seconds) }}
-        </div>
+        <div class="stat-label">运行时长</div>
+        <div class="stat-value">{{ formatUptime(info.uptime_seconds) }}</div>
       </el-card>
       <el-card>
-        <div class="muted">服务异常</div>
-        <div class="stat-value" :style="{ color: systemdSummary.failed ? '#f56c6c' : '' }">
+        <div class="stat-label">服务异常</div>
+        <div class="stat-value" :class="{ danger: systemdSummary.failed > 0 }">
           {{ systemdSummary.failed }} / {{ systemdSummary.total }}
         </div>
       </el-card>
       <el-card>
-        <div class="muted">运行中容器</div>
-        <div class="stat-value">{{ dockerSummary.running }} / {{ dockerSummary.total }}</div>
+        <div class="stat-label">运行中容器</div>
+        <div class="stat-value">
+          {{ dockerSummary ? `${dockerSummary.running} / ${dockerSummary.total}` : '—' }}
+        </div>
       </el-card>
     </div>
 
@@ -97,7 +115,7 @@ onBeforeUnmount(() => {
       </el-col>
       <el-col :span="12">
         <el-card header="容器状态">
-          <el-descriptions :column="2" border>
+          <el-descriptions :column="2" border v-if="dockerSummary">
             <el-descriptions-item label="运行中">
               {{ dockerSummary.running }}
             </el-descriptions-item>
@@ -109,6 +127,7 @@ onBeforeUnmount(() => {
               {{ dockerSummary.created }}
             </el-descriptions-item>
           </el-descriptions>
+          <div v-else class="muted">Docker 不可用</div>
         </el-card>
       </el-col>
     </el-row>

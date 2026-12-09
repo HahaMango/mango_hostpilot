@@ -23,25 +23,33 @@ interface DockerSummary {
 const info = ref<SystemInfo | null>(null)
 const systemdSummary = ref({ failed: 0, total: 0 })
 const dockerSummary = ref<DockerSummary | null>(null)
+const loading = ref(false)
+const firstLoad = ref(true)
 
 async function load() {
-  const [infoRes, systemdRes] = await Promise.allSettled([
-    http.get('/api/system/info', { silent: true }),
-    http.get('/api/systemd/summary', { silent: true }),
-  ])
-  if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
-  if (systemdRes.status === 'fulfilled') systemdSummary.value = systemdRes.value.data
-
-  // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
-  if (!info.value?.docker.available) {
-    dockerSummary.value = null
-    return
-  }
+  loading.value = true
   try {
-    const { data } = await http.get('/api/docker/summary', { silent: true })
-    dockerSummary.value = data
-  } catch {
-    dockerSummary.value = null
+    const [infoRes, systemdRes] = await Promise.allSettled([
+      http.get('/api/system/info', { silent: true }),
+      http.get('/api/systemd/summary', { silent: true }),
+    ])
+    if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
+    if (systemdRes.status === 'fulfilled') systemdSummary.value = systemdRes.value.data
+
+    // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
+    if (!info.value?.docker.available) {
+      dockerSummary.value = null
+      return
+    }
+    try {
+      const { data } = await http.get('/api/docker/summary', { silent: true })
+      dockerSummary.value = data
+    } catch {
+      dockerSummary.value = null
+    }
+  } finally {
+    loading.value = false
+    firstLoad.value = false
   }
 }
 
@@ -63,71 +71,83 @@ onMounted(() => {
 <template>
   <div>
     <div class="page-header">
-      <h2>概览</h2>
-      <span v-if="autoRefresh" class="muted">每 3 秒自动刷新</span>
+      <h2>
+        概览
+        <el-icon v-if="loading && !firstLoad" class="is-loading muted" style="vertical-align: -2px">
+          <svg viewBox="0 0 24 24" width="14" height="14">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="40 20" />
+          </svg>
+        </el-icon>
+      </h2>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span v-if="autoRefresh" class="muted">每 3 秒自动刷新</span>
+        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
+      </div>
     </div>
 
-    <div class="stat-grid" v-if="info">
-      <el-card>
-        <div class="stat-label">主机名</div>
-        <div class="stat-value">{{ info.hostname }}</div>
-      </el-card>
-      <el-card>
-        <div class="stat-label">运行时长</div>
-        <div class="stat-value">{{ formatUptime(info.uptime_seconds) }}</div>
-      </el-card>
-      <el-card>
-        <div class="stat-label">服务异常</div>
-        <div class="stat-value" :class="{ danger: systemdSummary.failed > 0 }">
-          {{ systemdSummary.failed }} / {{ systemdSummary.total }}
-        </div>
-      </el-card>
-      <el-card>
-        <div class="stat-label">运行中容器</div>
-        <div class="stat-value">
-          {{ dockerSummary ? `${dockerSummary.running} / ${dockerSummary.total}` : '—' }}
-        </div>
-      </el-card>
-    </div>
+    <div v-loading="firstLoad" style="min-height: 240px">
+      <div class="stat-grid" v-if="info">
+        <el-card>
+          <div class="stat-label">主机名</div>
+          <div class="stat-value">{{ info.hostname }}</div>
+        </el-card>
+        <el-card>
+          <div class="stat-label">运行时长</div>
+          <div class="stat-value">{{ formatUptime(info.uptime_seconds) }}</div>
+        </el-card>
+        <el-card>
+          <div class="stat-label">服务异常</div>
+          <div class="stat-value" :class="{ danger: systemdSummary.failed > 0 }">
+            {{ systemdSummary.failed }} / {{ systemdSummary.total }}
+          </div>
+        </el-card>
+        <el-card>
+          <div class="stat-label">运行中容器</div>
+          <div class="stat-value">
+            {{ dockerSummary ? `${dockerSummary.running} / ${dockerSummary.total}` : '—' }}
+          </div>
+        </el-card>
+      </div>
 
-    <el-row :gutter="16" style="margin-top: 16px">
-      <el-col :span="12">
-        <el-card header="系统">
-          <el-descriptions :column="1" border v-if="info">
-            <el-descriptions-item label="操作系统">{{ info.os }}</el-descriptions-item>
-            <el-descriptions-item label="内核">{{ info.kernel }}</el-descriptions-item>
-            <el-descriptions-item label="systemd">
-              <el-tag v-if="info.systemd.available" type="success">
-                v{{ info.systemd.version_major }}
-              </el-tag>
-              <el-tag v-else type="danger">不可用</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="Docker">
-              <el-tag v-if="info.docker.available" type="success">
-                {{ info.docker.version }}
-              </el-tag>
-              <el-tag v-else type="danger">{{ info.docker.error || '不可用' }}</el-tag>
-            </el-descriptions-item>
-          </el-descriptions>
-        </el-card>
-      </el-col>
-      <el-col :span="12">
-        <el-card header="容器状态">
-          <el-descriptions :column="2" border v-if="dockerSummary">
-            <el-descriptions-item label="运行中">
-              {{ dockerSummary.running }}
-            </el-descriptions-item>
-            <el-descriptions-item label="已停止">
-              {{ dockerSummary.exited }}
-            </el-descriptions-item>
-            <el-descriptions-item label="暂停">{{ dockerSummary.paused }}</el-descriptions-item>
-            <el-descriptions-item label="已创建">
-              {{ dockerSummary.created }}
-            </el-descriptions-item>
-          </el-descriptions>
-          <div v-else class="muted">Docker 不可用</div>
-        </el-card>
-      </el-col>
-    </el-row>
+      <el-row :gutter="16" style="margin-top: 16px">
+        <el-col :span="12">
+          <el-card header="系统">
+            <el-descriptions :column="1" border v-if="info">
+              <el-descriptions-item label="操作系统">{{ info.os }}</el-descriptions-item>
+              <el-descriptions-item label="内核">{{ info.kernel }}</el-descriptions-item>
+              <el-descriptions-item label="systemd">
+                <el-tag v-if="info.systemd.available" type="success">
+                  v{{ info.systemd.version_major }}
+                </el-tag>
+                <el-tag v-else type="danger">不可用</el-tag>
+              </el-descriptions-item>
+              <el-descriptions-item label="Docker">
+                <el-tag v-if="info.docker.available" type="success">
+                  {{ info.docker.version }}
+                </el-tag>
+                <el-tag v-else type="danger">{{ info.docker.error || '不可用' }}</el-tag>
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+        </el-col>
+        <el-col :span="12">
+          <el-card header="容器状态">
+            <el-descriptions :column="2" border v-if="dockerSummary">
+              <el-descriptions-item label="运行中">
+                {{ dockerSummary.running }}
+              </el-descriptions-item>
+              <el-descriptions-item label="已停止">
+                {{ dockerSummary.exited }}
+              </el-descriptions-item>
+              <el-descriptions-item label="暂停">{{ dockerSummary.paused }}</el-descriptions-item>
+              <el-descriptions-item label="已创建">
+                {{ dockerSummary.created }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <div v-else class="muted">Docker 不可用</div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </div>
   </div>
 </template>

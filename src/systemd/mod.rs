@@ -1,7 +1,7 @@
 use crate::errors::AppError;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tokio::process::Command;
 
 #[derive(Clone)]
@@ -291,6 +291,57 @@ impl Systemd {
                 }));
             }
         }
+
+        let loaded: HashSet<String> = units
+            .iter()
+            .filter_map(|unit| unit.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let wanted_state = state.filter(|value| !value.is_empty());
+        for (name, file_state) in &states {
+            if loaded.contains(name) || name.contains("@.") {
+                continue;
+            }
+            if let Some(unit_type) = unit_type.filter(|value| !value.is_empty())
+                && !name.ends_with(&format!(".{unit_type}"))
+            {
+                continue;
+            }
+            if !keyword.is_empty() && !name.to_lowercase().contains(&keyword) {
+                continue;
+            }
+            let load = if file_state == "masked" {
+                "masked"
+            } else {
+                "not-loaded"
+            };
+            if let Some(wanted) = wanted_state
+                && !matches!(wanted, "inactive" | "dead")
+                && wanted != load
+            {
+                continue;
+            }
+            let fragment_path = paths.get(name).cloned().unwrap_or_default();
+            let origin = if fragment_path.is_empty() {
+                "local"
+            } else {
+                Self::classify_origin(name, "loaded", &fragment_path)
+            };
+            units.push(json!({
+                "name": name,
+                "load": load,
+                "active": "inactive",
+                "sub": "dead",
+                "description": "",
+                "unit_file_state": file_state,
+                "fragment_path": fragment_path,
+                "origin": origin,
+            }));
+        }
+        units.sort_by(|a, b| {
+            a.get("name")
+                .and_then(Value::as_str)
+                .cmp(&b.get("name").and_then(Value::as_str))
+        });
         Ok(units)
     }
 
@@ -401,23 +452,51 @@ pub fn stream_args(name: &str) -> Vec<String> {
     ]
 }
 
+fn strip_ansi_csi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn parse_journal_line(line: &str) -> Option<LogEntry> {
     let value: Value = serde_json::from_str(line).ok()?;
-    let message = match value.get("MESSAGE") {
+    let raw = match value.get("MESSAGE") {
         Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(bytes)) => bytes
-            .iter()
-            .filter_map(Value::as_u64)
-            .map(|byte| byte as u8 as char)
-            .collect(),
+        Some(Value::Array(bytes)) => {
+            let bytes: Vec<u8> = bytes
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(|byte| byte as u8)
+                .collect();
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
         _ => String::new(),
     };
+    let message = strip_ansi_csi(&raw);
     let time = value
         .get("__REALTIME_TIMESTAMP")
         .and_then(Value::as_str)
         .and_then(|micros| micros.parse::<i64>().ok())
-        .and_then(chrono::DateTime::from_timestamp_micros)
-        .map(|dt| dt.to_rfc3339())
+        .and_then(|micros| {
+            let beijing = chrono::FixedOffset::east_opt(8 * 3600)?;
+            chrono::DateTime::from_timestamp_micros(micros).map(|dt| {
+                dt.with_timezone(&beijing)
+                    .format("%Y-%m-%d %H:%M:%S%.3f")
+                    .to_string()
+            })
+        })
         .unwrap_or_default();
     let source = value
         .get("SYSLOG_IDENTIFIER")

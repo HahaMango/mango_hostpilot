@@ -57,6 +57,24 @@ function stopStream() {
   streaming.value = false
 }
 
+function formatBytes(size: number) {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = size
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024
+    index += 1
+  }
+  return `${value.toFixed(1)} ${units[index]}`
+}
+
+function formatMemory(raw?: string) {
+  if (!raw || raw === '[not set]' || raw === '18446744073709551615') return '-'
+  const size = Number(raw)
+  if (!Number.isFinite(size)) return '-'
+  return formatBytes(size)
+}
+
 async function action(verb: string) {
   await http.post(`/api/systemd/units/${encodeURIComponent(name)}/${verb}`)
   ElMessage.success('操作成功')
@@ -97,7 +115,7 @@ onBeforeUnmount(stopStream)
           {{ detail.exec_main_start_timestamp || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="内存占用">
-          {{ detail.memory_current || '-' }}
+          {{ formatMemory(detail.memory_current) }}
         </el-descriptions-item>
         <el-descriptions-item label="任务数">{{ detail.tasks_current || '-' }}</el-descriptions-item>
         <el-descriptions-item label="单元文件">{{ detail.fragment_path || '-' }}</el-descriptions-item>

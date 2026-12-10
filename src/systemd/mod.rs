@@ -63,6 +63,36 @@ impl Systemd {
         Ok(())
     }
 
+    const UNIT_TYPES: [&'static str; 11] = [
+        "service",
+        "socket",
+        "timer",
+        "mount",
+        "automount",
+        "swap",
+        "path",
+        "slice",
+        "scope",
+        "target",
+        "device",
+    ];
+
+    pub fn validate_unit_type(unit_type: Option<&str>) -> Result<&str, AppError> {
+        match unit_type {
+            Some(value) if Self::UNIT_TYPES.contains(&value) => Ok(value),
+            _ => Err(AppError::bad_request("单元类型非法，请选择支持的类型")),
+        }
+    }
+
+    pub fn validate_unit_state(state: Option<&str>) -> Result<&str, AppError> {
+        match state {
+            Some(value) if matches!(value, "active" | "inactive" | "failed") => Ok(value),
+            _ => Err(AppError::bad_request(
+                "单元状态非法，请选择 active、inactive 或 failed",
+            )),
+        }
+    }
+
     async fn run(&self, args: &[&str]) -> Result<String, AppError> {
         let output = Command::new("systemctl")
             .args(args)
@@ -82,9 +112,13 @@ impl Systemd {
         }
     }
 
-    async fn unit_file_states(&self) -> HashMap<String, String> {
+    async fn unit_file_states(&self, unit_type: &str) -> HashMap<String, String> {
         let mut map = HashMap::new();
-        let mut args: Vec<String> = vec!["list-unit-files".into(), "--no-pager".into()];
+        let mut args: Vec<String> = vec![
+            "list-unit-files".into(),
+            "--no-pager".into(),
+            format!("--type={unit_type}"),
+        ];
         if self.supports_json() {
             args.push("--output=json".into());
         } else {
@@ -117,146 +151,46 @@ impl Systemd {
         map
     }
 
-    const UNIT_TYPES: [&'static str; 11] = [
-        "service",
-        "socket",
-        "timer",
-        "mount",
-        "automount",
-        "swap",
-        "path",
-        "slice",
-        "scope",
-        "target",
-        "device",
-    ];
-
-    /// 批量读取单元文件路径。`systemctl show` 失败时返回空映射，调用方按“无单元文件”处理。
-    async fn fragment_paths(&self) -> HashMap<String, String> {
-        let patterns: Vec<String> = Self::UNIT_TYPES
-            .iter()
-            .map(|unit_type| format!("*.{unit_type}"))
-            .collect();
-        let mut args: Vec<&str> = vec![
-            "show",
-            "--all",
-            "--no-pager",
-            "--property=Id,FragmentPath",
-            "--",
-        ];
-        args.extend(patterns.iter().map(String::as_str));
-        let Ok(output) = Command::new("systemctl").args(&args).output().await else {
-            return HashMap::new();
-        };
-        if !output.status.success() {
-            return HashMap::new();
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut map = HashMap::new();
-        let mut current: Option<&str> = None;
-        for line in text.lines() {
-            if line.trim().is_empty() {
-                current = None;
-                continue;
-            }
-            if let Some(id) = line.strip_prefix("Id=") {
-                current = Some(id);
-            } else if let Some(path) = line.strip_prefix("FragmentPath=")
-                && let Some(id) = current
-                && !path.is_empty()
-            {
-                map.insert(id.to_string(), path.to_string());
-            }
-        }
-        map
-    }
-
-    fn classify_origin(name: &str, load: &str, fragment_path: &str) -> &'static str {
-        if matches!(load, "not-found" | "masked") || fragment_path.is_empty() {
-            return "none";
-        }
-        // snapd 会把挂载单元与应用程序单元写进 /etc，仍属系统托管
-        if name.starts_with("snap.") || name.starts_with("snap-") {
-            return "vendor";
-        }
-        if fragment_path.starts_with("/run/") {
-            "runtime"
-        } else if fragment_path.starts_with("/usr/lib/systemd/")
-            || fragment_path.starts_with("/lib/systemd/")
-        {
-            "vendor"
-        } else {
-            "local"
-        }
-    }
-
     pub async fn units(
         &self,
-        unit_type: Option<&str>,
-        state: Option<&str>,
+        unit_type: &str,
+        state: &str,
         q: Option<&str>,
     ) -> Result<Vec<Value>, AppError> {
-        self.units_with_source(unit_type, state, q, true).await
-    }
-
-    async fn units_with_source(
-        &self,
-        unit_type: Option<&str>,
-        state: Option<&str>,
-        q: Option<&str>,
-        with_source: bool,
-    ) -> Result<Vec<Value>, AppError> {
-        let mut owned: Vec<String> = vec!["list-units".into(), "--all".into(), "--no-pager".into()];
+        let mut owned: Vec<String> = vec![
+            "list-units".into(),
+            "--all".into(),
+            "--no-pager".into(),
+            format!("--type={unit_type}"),
+            format!("--state={state}"),
+        ];
         if self.supports_json() {
             owned.push("--output=json".into());
         } else {
             owned.push("--plain".into());
             owned.push("--no-legend".into());
         }
-        if let Some(unit_type) = unit_type.filter(|value| !value.is_empty()) {
-            owned.push(format!("--type={unit_type}"));
-        }
-        if let Some(state) = state.filter(|value| !value.is_empty()) {
-            owned.push(format!("--state={state}"));
-        }
         let args: Vec<&str> = owned.iter().map(String::as_str).collect();
         let text = self.run(&args).await?;
-        let states = self.unit_file_states().await;
-        let paths = if with_source {
-            self.fragment_paths().await
-        } else {
-            HashMap::new()
-        };
+        let states = self.unit_file_states(unit_type).await;
 
-        let keyword = q.unwrap_or_default().to_lowercase();
-        let mut units: Vec<Value> = Vec::new();
-
+        let mut rows: Vec<(String, String, String, String, String)> = Vec::new();
         if self.supports_json() {
             if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) {
                 for item in items {
-                    let name = item.get("unit").and_then(Value::as_str).unwrap_or_default();
-                    let description = item
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    if !keyword.is_empty()
-                        && !name.to_lowercase().contains(&keyword)
-                        && !description.to_lowercase().contains(&keyword)
-                    {
-                        continue;
-                    }
-                    let fragment_path = paths.get(name).cloned().unwrap_or_default();
-                    let load = item.get("load").and_then(Value::as_str).unwrap_or_default();
-                    units.push(json!({
-                        "name": name,
-                        "load": load,
-                        "active": item.get("active").and_then(Value::as_str).unwrap_or_default(),
-                        "sub": item.get("sub").and_then(Value::as_str).unwrap_or_default(),
-                        "description": description,
-                        "unit_file_state": states.get(name).cloned().unwrap_or_default(),
-                        "fragment_path": fragment_path,
-                        "origin": Self::classify_origin(name, load, &fragment_path),
-                    }));
+                    let field = |key: &str| {
+                        item.get(key)
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string()
+                    };
+                    rows.push((
+                        field("unit"),
+                        field("load"),
+                        field("active"),
+                        field("sub"),
+                        field("description"),
+                    ));
                 }
             }
         } else {
@@ -272,38 +206,40 @@ impl Systemd {
                     continue;
                 };
                 let description = parts.collect::<Vec<_>>().join(" ");
-                if !keyword.is_empty()
-                    && !name.to_lowercase().contains(&keyword)
-                    && !description.to_lowercase().contains(&keyword)
-                {
-                    continue;
-                }
-                let fragment_path = paths.get(name).cloned().unwrap_or_default();
-                units.push(json!({
-                    "name": name,
-                    "load": load,
-                    "active": active,
-                    "sub": sub,
-                    "description": description,
-                    "unit_file_state": states.get(name).cloned().unwrap_or_default(),
-                    "fragment_path": fragment_path,
-                    "origin": Self::classify_origin(name, load, &fragment_path),
-                }));
+                rows.push((
+                    name.to_string(),
+                    load.to_string(),
+                    active.to_string(),
+                    sub.to_string(),
+                    description,
+                ));
             }
         }
 
-        let loaded: HashSet<String> = units
-            .iter()
-            .filter_map(|unit| unit.get("name").and_then(Value::as_str).map(str::to_string))
-            .collect();
-        let wanted_state = state.filter(|value| !value.is_empty());
-        for (name, file_state) in &states {
-            if loaded.contains(name) || name.contains("@.") {
+        let keyword = q.unwrap_or_default().to_lowercase();
+        let mut units: Vec<Value> = Vec::new();
+        let mut loaded: HashSet<String> = HashSet::new();
+
+        for (name, load, active, sub, description) in rows {
+            loaded.insert(name.clone());
+            if !keyword.is_empty()
+                && !name.to_lowercase().contains(&keyword)
+                && !description.to_lowercase().contains(&keyword)
+            {
                 continue;
             }
-            if let Some(unit_type) = unit_type.filter(|value| !value.is_empty())
-                && !name.ends_with(&format!(".{unit_type}"))
-            {
+            units.push(json!({
+                "name": name,
+                "load": load,
+                "active": active,
+                "sub": sub,
+                "description": description,
+                "unit_file_state": states.get(&name).cloned().unwrap_or_default(),
+            }));
+        }
+
+        for (name, file_state) in &states {
+            if loaded.contains(name) || name.contains("@.") {
                 continue;
             }
             if !keyword.is_empty() && !name.to_lowercase().contains(&keyword) {
@@ -314,18 +250,9 @@ impl Systemd {
             } else {
                 "not-loaded"
             };
-            if let Some(wanted) = wanted_state
-                && !matches!(wanted, "inactive" | "dead")
-                && wanted != load
-            {
+            if !matches!(state, "inactive" | "dead") && state != load {
                 continue;
             }
-            let fragment_path = paths.get(name).cloned().unwrap_or_default();
-            let origin = if fragment_path.is_empty() {
-                "local"
-            } else {
-                Self::classify_origin(name, "loaded", &fragment_path)
-            };
             units.push(json!({
                 "name": name,
                 "load": load,
@@ -333,10 +260,9 @@ impl Systemd {
                 "sub": "dead",
                 "description": "",
                 "unit_file_state": file_state,
-                "fragment_path": fragment_path,
-                "origin": origin,
             }));
         }
+
         units.sort_by(|a, b| {
             a.get("name")
                 .and_then(Value::as_str)
@@ -403,12 +329,17 @@ impl Systemd {
     }
 
     pub async fn summary(&self) -> Result<Value, AppError> {
-        let units = self.units_with_source(None, None, None, false).await?;
-        let failed = units
-            .iter()
-            .filter(|unit| unit.get("active").and_then(Value::as_str) == Some("failed"))
-            .count();
-        Ok(json!({ "failed": failed, "total": units.len() }))
+        let text = self
+            .run(&[
+                "list-units",
+                "--state=failed",
+                "--no-legend",
+                "--plain",
+                "--no-pager",
+            ])
+            .await?;
+        let failed = text.lines().filter(|line| !line.trim().is_empty()).count();
+        Ok(json!({ "failed": failed }))
     }
 
     pub async fn history(

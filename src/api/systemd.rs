@@ -1,6 +1,7 @@
 use super::stream;
 use crate::errors::AppError;
 use crate::state::SharedState;
+use crate::systemd::Systemd;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -45,13 +46,11 @@ async fn list_units(
     State(state): State<SharedState>,
     Query(query): Query<UnitsQuery>,
 ) -> Result<Json<Value>, AppError> {
+    let unit_type = Systemd::validate_unit_type(query.unit_type.as_deref())?;
+    let unit_state = Systemd::validate_unit_state(query.state.as_deref())?;
     let units = state
         .systemd
-        .units(
-            query.unit_type.as_deref(),
-            query.state.as_deref(),
-            query.q.as_deref(),
-        )
+        .units(unit_type, unit_state, query.q.as_deref())
         .await?;
     Ok(Json(json!({ "units": units })))
 }

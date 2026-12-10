@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 
@@ -10,45 +10,39 @@ interface Unit {
   sub: string
   description: string
   unit_file_state: string
-  fragment_path?: string
-  origin?: string
 }
 
-const HIDE_SYSTEM_KEY = 'hostpilot.hideSystemServices'
+const unitTypes = [
+  { label: 'service 服务', value: 'service' },
+  { label: 'socket 套接字', value: 'socket' },
+  { label: 'timer 定时器', value: 'timer' },
+  { label: 'path 路径', value: 'path' },
+  { label: 'target 目标', value: 'target' },
+  { label: 'mount 挂载', value: 'mount' },
+  { label: 'automount 自动挂载', value: 'automount' },
+  { label: 'swap 交换分区', value: 'swap' },
+  { label: 'slice 切片', value: 'slice' },
+  { label: 'scope 作用域', value: 'scope' },
+  { label: 'device 设备', value: 'device' },
+]
 
 const router = useRouter()
 const units = ref<Unit[]>([])
 const loading = ref(false)
 const keyword = ref('')
-const state = ref('')
+const state = ref('active')
+const unitType = ref('service')
 const actLoading = ref('')
-const hideSystem = ref(localStorage.getItem(HIDE_SYSTEM_KEY) !== 'false')
-
-const visibleUnits = computed(() =>
-  hideSystem.value
-    ? units.value.filter((unit) => (unit.origin ?? 'local') === 'local')
-    : units.value,
-)
-const hiddenCount = computed(() => units.value.length - visibleUnits.value.length)
-
-const origins: Record<string, { label: string; type: 'info' | 'success' | 'warning' | 'danger' }> = {
-  local: { label: '自建', type: 'success' },
-  vendor: { label: '发行版', type: 'info' },
-  runtime: { label: '运行时', type: 'warning' },
-  none: { label: '未知', type: 'info' },
-}
-
-function originOf(unit: Unit) {
-  return origins[unit.origin ?? 'local'] ?? origins.none
-}
-
-watch(hideSystem, (value) => localStorage.setItem(HIDE_SYSTEM_KEY, String(value)))
 
 async function load() {
   loading.value = true
   try {
     const { data } = await http.get('/api/systemd/units', {
-      params: { q: keyword.value || undefined, state: state.value || undefined },
+      params: {
+        type: unitType.value,
+        q: keyword.value || undefined,
+        state: state.value,
+      },
     })
     units.value = data.units
   } finally {
@@ -90,7 +84,6 @@ onMounted(load)
       <div style="display: flex; align-items: center; gap: 12px">
         <span class="muted">
           共 {{ units.length }} 个
-          <template v-if="hiddenCount > 0">· 已隐藏 {{ hiddenCount }} 个</template>
         </span>
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
@@ -105,29 +98,23 @@ onMounted(load)
         @keyup.enter="load"
         @clear="load"
       />
-      <el-select v-model="state" placeholder="状态" clearable style="width: 140px" @change="load">
+      <el-select v-model="unitType" style="width: 180px" @change="load">
+        <el-option v-for="item in unitTypes" :key="item.value" :label="item.label" :value="item.value" />
+      </el-select>
+      <el-select v-model="state" style="width: 140px" @change="load">
         <el-option label="active" value="active" />
         <el-option label="inactive" value="inactive" />
         <el-option label="failed" value="failed" />
       </el-select>
-      <el-switch v-model="hideSystem" active-text="隐藏系统服务" />
       <el-button type="primary" @click="load">查询</el-button>
     </div>
 
-    <el-table :data="visibleUnits" v-loading="loading" size="small" stripe>
+    <el-table :data="units" v-loading="loading" size="small" stripe>
       <el-table-column prop="name" label="单元" min-width="260">
         <template #default="{ row }">
           <el-link type="primary" @click="router.push(`/services/${encodeURIComponent(row.name)}`)">
             {{ row.name }}
           </el-link>
-          <el-tooltip
-            :content="row.fragment_path || '无单元文件（not-found 或 masked）'"
-            placement="top"
-          >
-            <el-tag :type="originOf(row).type" size="small" effect="plain" style="margin-left: 6px">
-              {{ originOf(row).label }}
-            </el-tag>
-          </el-tooltip>
         </template>
       </el-table-column>
       <el-table-column prop="description" label="描述" min-width="220" show-overflow-tooltip />
@@ -172,13 +159,7 @@ onMounted(load)
         </template>
       </el-table-column>
       <template #empty>
-        <span class="muted">
-          {{
-            units.length > 0
-              ? '当前过滤条件隐藏了全部服务，可关闭“隐藏系统服务”查看'
-              : '没有匹配的服务'
-          }}
-        </span>
+        <span class="muted">没有匹配的单元</span>
       </template>
     </el-table>
   </div>

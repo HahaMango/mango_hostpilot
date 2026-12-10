@@ -21,7 +21,7 @@ interface DockerSummary {
 }
 
 const info = ref<SystemInfo | null>(null)
-const systemdSummary = ref({ failed: 0, total: 0 })
+const systemdSummary = ref({ failed: 0 })
 const dockerSummary = ref<DockerSummary | null>(null)
 const loading = ref(false)
 const firstLoad = ref(true)
@@ -98,7 +98,7 @@ onMounted(() => {
         <el-card>
           <div class="stat-label">服务异常</div>
           <div class="stat-value" :class="{ danger: systemdSummary.failed > 0 }">
-            {{ systemdSummary.failed }} / {{ systemdSummary.total }}
+            {{ systemdSummary.failed }}
           </div>
         </el-card>
         <el-card>

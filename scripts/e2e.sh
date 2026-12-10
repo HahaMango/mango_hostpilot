@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-cd /mnt/d/work/mango_hostpilot
+cd /home/mango_hostpilot/mango_hostpilot
 export PATH="$HOME/.cargo/bin:$PATH"
 
 BIN=/home/chiva/.cache/hostpilot-target/debug/hostpilot
@@ -76,11 +76,7 @@ echo "== invalid unit name =="
 echo "status: $(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE" "$BASE/api/systemd/units/..%2Fetc%2Fpasswd")"
 
 echo "== logs =="
-curl -s -b "$COOKIE" "$BASE/api/systemd/units/systemd-journald.service/logs?lines=3" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("lines:", d["count"], "truncated:", d["truncated"]); print(d["lines"][:1])'
-
-echo "== sse stream (2s) =="
-timeout 2 curl -s -N -b "$COOKIE" "$BASE/api/systemd/units/systemd-journald.service/logs/stream" > /tmp/hp-sse.txt || true
-echo "sse bytes: $(wc -c < /tmp/hp-sse.txt) events: $(grep -c '^event:' /tmp/hp-sse.txt || true)"
+curl -s -b "$COOKIE" "$BASE/api/systemd/units/systemd-journald.service/logs" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("lines:", d["count"], "truncated:", d["truncated"]); print(d["lines"][:1])'
 
 echo "== logout =="
 echo "logout: $(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE" -H "X-CSRF-Token: $CSRF" -X POST "$BASE/api/logout")"

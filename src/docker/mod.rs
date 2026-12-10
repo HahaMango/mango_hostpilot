@@ -348,17 +348,14 @@ pub async fn summary(docker: &Docker) -> Result<Value, AppError> {
     }))
 }
 
-pub fn log_stream_options(follow: bool, tail: u32) -> LogsOptions {
-    let tail = if follow {
-        "100".to_string()
-    } else {
-        tail.to_string()
-    };
+pub fn log_options(since: i32, until: i32, tail: u32) -> LogsOptions {
     LogsOptionsBuilder::default()
-        .follow(follow)
+        .follow(false)
         .stdout(true)
         .stderr(true)
         .timestamps(true)
-        .tail(&tail)
+        .since(since)
+        .until(until)
+        .tail(&tail.to_string())
         .build()
 }

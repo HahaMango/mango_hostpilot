@@ -24,10 +24,6 @@ pub fn routes() -> Router<SharedState> {
         .route("/api/docker/containers/{id}/pause", post(pause))
         .route("/api/docker/containers/{id}/unpause", post(unpause))
         .route("/api/docker/containers/{id}/logs", get(container_logs))
-        .route(
-            "/api/docker/containers/{id}/logs/stream",
-            get(container_logs_stream),
-        )
         .route("/api/docker/images", get(list_images))
         .route("/api/docker/images/{id}", delete(remove_image))
         .route("/api/docker/images/pull/stream", get(pull_image))
@@ -46,7 +42,7 @@ struct ContainersQuery {
 
 #[derive(Debug, Deserialize)]
 struct LogsQuery {
-    lines: Option<u32>,
+    date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -146,10 +142,9 @@ async fn container_logs(
     Query(query): Query<LogsQuery>,
 ) -> Result<Json<Value>, AppError> {
     let docker = state.docker().await?;
-    let requested = query.lines.unwrap_or(200).max(1);
-    let truncated = requested > 2000;
-    let lines = requested.min(2000);
-    let options = crate::docker::log_stream_options(false, lines);
+    let (since, until) = stream::day_range(query.date.as_deref())?;
+    let options =
+        crate::docker::log_options(since.timestamp() as i32, until.timestamp() as i32, 2000);
     let stream = docker.logs(&id, Some(options));
     futures::pin_mut!(stream);
     let mut entries = Vec::new();
@@ -165,21 +160,12 @@ async fn container_logs(
             }));
         }
     }
+    let truncated = entries.len() >= 2000;
     Ok(Json(json!({
         "lines": entries,
         "truncated": truncated,
         "count": entries.len(),
     })))
-}
-
-async fn container_logs_stream(
-    State(state): State<SharedState>,
-    Path(id): Path<String>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let docker = state.docker().await?.clone();
-    Ok(stream::sse(stream::docker_log_stream(
-        docker, id, true, 100,
-    )))
 }
 
 async fn list_images(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {

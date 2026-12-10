@@ -19,7 +19,7 @@ npm install
 npm run build
 
 # 后端（WSL 内执行；target 放到 WSL 原生盘避免跨盘写）
-cd /mnt/d/work/mango_hostpilot
+cd /home/mango_hostpilot/mango_hostpilot
 cargo build --release --target-dir ~/.cache/hostpilot-target
 ```
 

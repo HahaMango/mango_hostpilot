@@ -1,17 +1,13 @@
 use super::stream;
 use crate::errors::AppError;
 use crate::state::SharedState;
-use crate::systemd::Systemd;
-use axum::response::sse::{Event, Sse};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::convert::Infallible;
 
 pub fn routes() -> Router<SharedState> {
     Router::new()
@@ -25,7 +21,6 @@ pub fn routes() -> Router<SharedState> {
         .route("/api/systemd/units/{name}/enable", post(enable))
         .route("/api/systemd/units/{name}/disable", post(disable))
         .route("/api/systemd/units/{name}/logs", get(logs))
-        .route("/api/systemd/units/{name}/logs/stream", get(logs_stream))
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,7 +33,7 @@ struct UnitsQuery {
 
 #[derive(Debug, Deserialize)]
 struct LogsQuery {
-    lines: Option<u32>,
+    date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,24 +130,11 @@ async fn logs(
     Path(name): Path<String>,
     Query(query): Query<LogsQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let (entries, truncated) = state
-        .systemd
-        .history(&name, query.lines.unwrap_or(200))
-        .await?;
+    let (since, until) = stream::day_range(query.date.as_deref())?;
+    let (entries, truncated) = state.systemd.history(&name, since, until).await?;
     Ok(Json(json!({
         "lines": entries,
         "truncated": truncated,
         "count": entries.len(),
     })))
-}
-
-async fn logs_stream(
-    State(state): State<SharedState>,
-    Path(name): Path<String>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    Systemd::validate_unit(&name)?;
-    Ok(stream::sse(stream::journal_stream(
-        state.systemd.clone(),
-        name,
-    )))
 }

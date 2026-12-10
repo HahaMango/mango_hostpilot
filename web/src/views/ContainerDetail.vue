@@ -1,17 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { http } from '@/api/http'
-import { openLogStream, type LogEntry, type LogStreamHandle } from '@/composables/useEventStream'
+import type { LogEntry } from '@/composables/useEventStream'
 
 const route = useRoute()
 const id = String(route.params.id)
 const detail = ref<any>(null)
 const logs = ref<LogEntry[]>([])
-const streaming = ref(false)
-const autoScroll = ref(true)
-const logBox = ref<HTMLElement | null>(null)
-let handle: LogStreamHandle | null = null
+const logDate = ref<string | null>(null)
 
 async function loadDetail() {
   const { data } = await http.get(`/api/docker/containers/${id}`)
@@ -20,41 +17,9 @@ async function loadDetail() {
 
 async function loadLogs() {
   const { data } = await http.get(`/api/docker/containers/${id}/logs`, {
-    params: { lines: 200 },
+    params: { date: logDate.value || undefined },
   })
   logs.value = data.lines
-  scrollToBottom()
-}
-
-function scrollToBottom() {
-  if (!autoScroll.value) return
-  nextTick(() => {
-    if (logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight
-  })
-}
-
-function startStream() {
-  if (streaming.value) return
-  streaming.value = true
-  handle = openLogStream(
-    `/api/docker/containers/${id}/logs/stream`,
-    (entry) => {
-      logs.value.push(entry)
-      if (logs.value.length > 2000) logs.value.splice(0, logs.value.length - 2000)
-      scrollToBottom()
-    },
-    (message) => ElMessage.error(message),
-    () => {
-      handle = null
-      streaming.value = false
-    },
-  )
-}
-
-function stopStream() {
-  handle?.close()
-  handle = null
-  streaming.value = false
 }
 
 async function action(verb: string) {
@@ -72,8 +37,6 @@ async function remove() {
 onMounted(async () => {
   await Promise.all([loadDetail(), loadLogs()])
 })
-
-onBeforeUnmount(stopStream)
 </script>
 
 <template>
@@ -122,15 +85,19 @@ onBeforeUnmount(stopStream)
         <div style="display: flex; align-items: center; justify-content: space-between">
           <span>日志</span>
           <div style="display: flex; align-items: center; gap: 12px">
-            <el-checkbox v-model="autoScroll">自动滚动</el-checkbox>
-            <el-button size="small" @click="loadLogs">刷新历史</el-button>
-            <el-button size="small" :type="streaming ? 'danger' : 'primary'" @click="streaming ? stopStream() : startStream()">
-              {{ streaming ? '停止实时' : '实时日志' }}
-            </el-button>
+            <el-date-picker
+              v-model="logDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="今天"
+              clearable
+              @change="loadLogs"
+            />
+            <el-button size="small" @click="loadLogs">刷新</el-button>
           </div>
         </div>
       </template>
-      <div class="log-view" ref="logBox">
+      <div class="log-view">
         <div v-for="(line, index) in logs" :key="index" class="log-line">
           <span class="log-time">{{ line.time }}</span>
           <span class="log-source">{{ line.source }}</span>

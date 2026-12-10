@@ -411,11 +411,13 @@ impl Systemd {
         Ok(json!({ "failed": failed, "total": units.len() }))
     }
 
-    pub async fn history(&self, name: &str, lines: u32) -> Result<(Vec<LogEntry>, bool), AppError> {
+    pub async fn history(
+        &self,
+        name: &str,
+        since: chrono::DateTime<chrono::Local>,
+        until: chrono::DateTime<chrono::Local>,
+    ) -> Result<(Vec<LogEntry>, bool), AppError> {
         Self::validate_unit(name)?;
-        let requested = lines.max(1);
-        let truncated = requested > MAX_LOG_LINES;
-        let effective = requested.min(MAX_LOG_LINES);
         let output = Command::new("journalctl")
             .args([
                 "-u",
@@ -423,7 +425,11 @@ impl Systemd {
                 "-o",
                 "json",
                 "-n",
-                &effective.to_string(),
+                &MAX_LOG_LINES.to_string(),
+                "--since",
+                &format!("@{}", since.timestamp()),
+                "--until",
+                &format!("@{}", until.timestamp()),
                 "--no-pager",
             ])
             .output()
@@ -434,22 +440,10 @@ impl Systemd {
             return Err(AppError::bad_gateway("读取 journalctl 日志失败").with_detail(stderr));
         }
         let text = String::from_utf8_lossy(&output.stdout);
-        let entries = text.lines().filter_map(parse_journal_line).collect();
+        let entries: Vec<LogEntry> = text.lines().filter_map(parse_journal_line).collect();
+        let truncated = entries.len() as u32 >= MAX_LOG_LINES;
         Ok((entries, truncated))
     }
-}
-
-pub fn stream_args(name: &str) -> Vec<String> {
-    vec![
-        "-u".into(),
-        name.into(),
-        "-f".into(),
-        "-o".into(),
-        "json".into(),
-        "-n".into(),
-        "100".into(),
-        "--no-pager".into(),
-    ]
 }
 
 fn strip_ansi_csi(text: &str) -> String {

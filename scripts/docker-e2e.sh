@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-cd /mnt/d/work/mango_hostpilot
+cd /home/mango_hostpilot/mango_hostpilot
 export PATH="$HOME/.cargo/bin:$PATH"
 BIN=/home/chiva/.cache/hostpilot-target/debug/hostpilot
 PORT=18081
@@ -61,12 +61,8 @@ echo "unpause: $(code "${H[@]}" -X POST "$BASE/api/docker/containers/$CID/unpaus
 echo "conflict (pause stopped): $(code "${H[@]}" -X POST "$BASE/api/docker/containers/$CID/stop") then pause: $(code "${H[@]}" -X POST "$BASE/api/docker/containers/$CID/pause")"
 
 echo "== logs =="
-curl -s -b "$COOKIE" "$BASE/api/docker/containers/$CID/logs?lines=5" \
+curl -s -b "$COOKIE" "$BASE/api/docker/containers/$CID/logs" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print("count:",d["count"], "truncated:",d["truncated"]); print(d["lines"][:2])'
-
-echo "== logs stream (2s) =="
-timeout 2 curl -s -N -b "$COOKIE" "$BASE/api/docker/containers/$CID/logs/stream" > /tmp/hp-dlog.txt || true
-echo "events: $(grep -c '^event:' /tmp/hp-dlog.txt || true)"
 
 echo "== delete running without force =="
 echo "status: $(code "${H[@]}" -X DELETE "$BASE/api/docker/containers/$CID")"

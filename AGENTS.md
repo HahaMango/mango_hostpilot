@@ -7,7 +7,7 @@ HostPilot 是单二进制的 Linux 主机运维控制台：Rust（axum + bollard
 - `web/dist` 由 `rust-embed` 在编译期嵌入（`src/api/mod.rs`）。缺少 `web/dist` 时 `cargo build`/`cargo check` 会在编译期失败。改完前端先执行 `npm --prefix web install`，再执行 `npm --prefix web run build`，之后才能跑 cargo。
 - 后端开发：`cargo run -- serve --config ./config.dev.toml`；前端热更新：`npm --prefix web run dev`（5173 端口，`/api`、`/healthz` 代理到 `127.0.0.1:8080`）。
 - 仓库校验：`cargo fmt --check`、`cargo clippy --all-targets`、`cargo build --release`。`cargo clippy` 是唯一的静态检查，且未加 `-D warnings`。
-- 没有 Rust 单元测试、CI 工作流或前端 lint/typecheck 脚本。端到端验证靠 curl 脚本：`scripts/e2e.sh`（认证、systemd、SSE）和 `scripts/docker-e2e.sh`（Docker 测试数据）。脚本硬编码了 `/mnt/d/work/mango_hostpilot`、`/home/chiva/.cache/hostpilot-target`、18080/18081 端口，且需要 root（Docker 脚本还需要 Docker daemon）；运行前先改这些常量。
+- 没有 Rust 单元测试、CI 工作流或前端 lint/typecheck 脚本。端到端验证靠 curl 脚本：`scripts/e2e.sh`（认证、systemd、SSE）和 `scripts/docker-e2e.sh`（Docker 测试数据）。脚本硬编码了 `/home/mango_hostpilot/mango_hostpilot`、`/home/chiva/.cache/hostpilot-target`、18080/18081 端口，且需要 root（Docker 脚本还需要 Docker daemon）；运行前先改这些常量。
 - 没有 `rust-toolchain` 文件；edition 2024 与 let-chains 要求 Rust >= 1.88。若本 checkout 中 `cargo` 不在 PATH，用 `RUSTUP_HOME=/home/chiva/.rustup CARGO_HOME=/home/chiva/.cargo PATH=/home/chiva/.cargo/bin:$PATH` 运行。
 
 ## 架构

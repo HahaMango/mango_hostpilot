@@ -33,6 +33,7 @@ const router = createRouter({
         },
         { path: 'images', name: 'images', component: () => import('@/views/Images.vue') },
         { path: 'networks', name: 'networks', component: () => import('@/views/Networks.vue') },
+        { path: 'watchlist', name: 'watchlist', component: () => import('@/views/Watchlist.vue') },
       ],
     },
   ],

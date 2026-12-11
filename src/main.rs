@@ -5,6 +5,7 @@ mod docker;
 mod errors;
 mod state;
 mod systemd;
+mod watchlist;
 
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
@@ -98,7 +99,7 @@ fn hash_password() -> Result<(), String> {
 
 async fn serve(path: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let config = config::Config::load(&path)?;
-    let state = Arc::new(state::AppState::new(config).await?);
+    let state = Arc::new(state::AppState::new(config, &path).await?);
     api::start_cleanup(state.clone());
 
     let listener = tokio::net::TcpListener::bind(&state.config.listen).await?;

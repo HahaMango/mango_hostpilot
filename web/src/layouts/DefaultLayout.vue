@@ -45,6 +45,7 @@ async function logout() {
         active-text-color="#409eff"
       >
         <el-menu-item index="/">概览</el-menu-item>
+        <el-menu-item index="/watchlist">关注</el-menu-item>
         <el-menu-item index="/services">服务</el-menu-item>
         <el-sub-menu index="docker" :disabled="!dockerAvailable">
           <template #title>Docker</template>

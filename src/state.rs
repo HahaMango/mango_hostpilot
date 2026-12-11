@@ -3,7 +3,10 @@ use crate::config::Config;
 use crate::docker::{self, DockerClient, DockerStatus};
 use crate::errors::AppError;
 use crate::systemd::Systemd;
+use crate::watchlist::{self, WatchItem};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::sync::Mutex;
 
 pub struct AppState {
     pub config: Config,
@@ -12,13 +15,18 @@ pub struct AppState {
     pub systemd: Systemd,
     pub docker: Option<DockerClient>,
     pub docker_error: Option<String>,
+    pub watchlist: Mutex<Vec<WatchItem>>,
+    pub watchlist_path: PathBuf,
 }
 
 pub type SharedState = Arc<AppState>;
 
 impl AppState {
-    pub async fn new(config: Config) -> Result<Self, String> {
+    pub async fn new(config: Config, config_path: &Path) -> Result<Self, String> {
         let ttl = std::time::Duration::from_secs(config.session_ttl_hours.max(1) * 3600);
+        let watchlist_path = watchlist::path_for(config_path);
+        watchlist::check_writable(&watchlist_path)?;
+        let watch_items = watchlist::load(&watchlist_path);
         let (docker, docker_error) = match docker::connect(
             &config.docker_socket,
             &config.docker_api_version,
@@ -45,6 +53,8 @@ impl AppState {
             systemd: Systemd::detect().await,
             docker,
             docker_error,
+            watchlist: Mutex::new(watch_items),
+            watchlist_path,
         })
     }
 

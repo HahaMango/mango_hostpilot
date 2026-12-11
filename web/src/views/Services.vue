@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Star, StarFilled } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
+import { useWatchlist } from '@/composables/useWatchlist'
 
 interface Unit {
   name: string
@@ -27,6 +29,7 @@ const unitTypes = [
 ]
 
 const router = useRouter()
+const { isWatched, loadWatched, toggle } = useWatchlist()
 const units = ref<Unit[]>([])
 const loading = ref(false)
 const keyword = ref('')
@@ -74,7 +77,10 @@ function tagType(active: string) {
   return 'info'
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadWatched()
+})
 </script>
 
 <template>
@@ -110,6 +116,20 @@ onMounted(load)
     </div>
 
     <el-table :data="units" v-loading="loading" size="small" stripe>
+      <el-table-column label="关注" width="70" align="center">
+        <template #default="{ row }">
+          <el-button
+            link
+            :type="isWatched('systemd', row.name) ? 'warning' : 'info'"
+            @click="toggle('systemd', row.name)"
+          >
+            <el-icon :size="16">
+              <StarFilled v-if="isWatched('systemd', row.name)" />
+              <Star v-else />
+            </el-icon>
+          </el-button>
+        </template>
+      </el-table-column>
       <el-table-column prop="name" label="单元" min-width="260">
         <template #default="{ row }">
           <el-link type="primary" @click="router.push(`/services/${encodeURIComponent(row.name)}`)">

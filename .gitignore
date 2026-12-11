@@ -27,6 +27,7 @@ lerna-debug.log*
 config.toml
 config.*.toml
 !deploy/config.example.toml
+watchlist.json
 *.local.toml
 *.pem
 *.key

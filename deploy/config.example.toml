@@ -1,5 +1,6 @@
 # HostPilot 配置文件示例
 # 复制到 /etc/hostpilot/config.toml 并按需修改。
+# 关注数据保存在配置文件所在目录下的 watchlist.json（如 /etc/hostpilot/watchlist.json），该目录需可写。
 
 listen = "127.0.0.1:8080"
 username = "admin"

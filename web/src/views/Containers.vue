@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Star, StarFilled } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
+import { useWatchlist } from '@/composables/useWatchlist'
 
 interface Port {
   private_port: number
@@ -21,6 +23,7 @@ interface Container {
 }
 
 const router = useRouter()
+const { isWatched, loadWatched, toggle } = useWatchlist()
 const containers = ref<Container[]>([])
 const loading = ref(false)
 const keyword = ref('')
@@ -61,6 +64,10 @@ async function remove(container: Container) {
   await load()
 }
 
+function containerName(row: Container) {
+  return (row.names[0] ?? row.id.slice(0, 12)).replace(/^\//, '')
+}
+
 function tagType(state: string) {
   if (state === 'running') return 'success'
   if (state === 'paused') return 'warning'
@@ -77,7 +84,10 @@ function portText(ports: Port[]) {
     .join(', ')
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadWatched()
+})
 </script>
 
 <template>
@@ -101,6 +111,20 @@ onMounted(load)
     </div>
 
     <el-table :data="containers" v-loading="loading" size="small" stripe>
+      <el-table-column label="关注" width="70" align="center">
+        <template #default="{ row }">
+          <el-button
+            link
+            :type="isWatched('docker', containerName(row)) ? 'warning' : 'info'"
+            @click="toggle('docker', containerName(row))"
+          >
+            <el-icon :size="16">
+              <StarFilled v-if="isWatched('docker', containerName(row))" />
+              <Star v-else />
+            </el-icon>
+          </el-button>
+        </template>
+      </el-table-column>
       <el-table-column label="名称" min-width="180">
         <template #default="{ row }">
           <el-link type="primary" @click="router.push(`/containers/${row.id}`)">

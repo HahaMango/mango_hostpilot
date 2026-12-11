@@ -23,6 +23,7 @@ use tower_http::compression::CompressionLayer;
 pub mod docker;
 pub mod stream;
 pub mod systemd;
+pub mod watch;
 
 #[derive(RustEmbed)]
 #[folder = "web/dist"]
@@ -49,6 +50,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/system/info", get(system_info))
         .merge(systemd::routes())
         .merge(docker::routes())
+        .merge(watch::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             csrf_middleware,

@@ -6,7 +6,9 @@ use bollard::query_parameters::{
     RemoveImageOptionsBuilder, RemoveVolumeOptionsBuilder, RestartContainerOptionsBuilder,
     StopContainerOptionsBuilder,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -234,18 +236,41 @@ pub async fn remove_container(
         .map_err(map_error)
 }
 
-pub async fn images(docker: &Docker) -> Result<Vec<Value>, AppError> {
+#[derive(Serialize)]
+pub struct ImageRow {
+    id: String,
+    tags: Vec<String>,
+    size: i64,
+    created: i64,
+}
+
+#[derive(Serialize)]
+pub struct VolumeRow {
+    name: String,
+    driver: String,
+    mountpoint: String,
+    created_at: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct NetworkRow {
+    id: String,
+    name: String,
+    driver: String,
+    scope: String,
+    container_count: usize,
+}
+
+pub async fn images(docker: &Docker) -> Result<Vec<ImageRow>, AppError> {
     let options = ListImagesOptionsBuilder::default().all(false).build();
     let list = docker.list_images(Some(options)).await.map_err(map_error)?;
     Ok(list
         .into_iter()
-        .map(|item| {
-            json!({
-                "id": item.id,
-                "tags": item.repo_tags,
-                "size": item.size,
-                "created": item.created,
-            })
+        .map(|item| ImageRow {
+            id: item.id,
+            tags: item.repo_tags,
+            size: item.size,
+            created: item.created,
         })
         .collect())
 }
@@ -262,35 +287,50 @@ pub async fn remove_image(docker: &Docker, id: &str, force: bool) -> Result<Vec<
         .collect())
 }
 
-pub async fn networks(docker: &Docker) -> Result<Vec<Value>, AppError> {
+pub async fn networks(docker: &Docker) -> Result<Vec<NetworkRow>, AppError> {
     let options = ListNetworksOptionsBuilder::default().build();
     let list = docker
         .list_networks(Some(options))
         .await
         .map_err(map_error)?;
-    let mut out = Vec::new();
-    for item in list {
-        let id = item.id.unwrap_or_default();
-        let container_count = match docker.inspect_network(&id, None).await {
-            Ok(inspect) => inspect.containers.map(|map| map.len()).unwrap_or(0),
-            Err(_) => 0,
-        };
-        out.push(json!({
-            "id": id,
-            "name": item.name.unwrap_or_default(),
-            "driver": item.driver.unwrap_or_default(),
-            "scope": item.scope.unwrap_or_default(),
-            "container_count": container_count,
-        }));
+    let running = docker
+        .list_containers(Some(
+            ListContainersOptionsBuilder::default().all(false).build(),
+        ))
+        .await
+        .map_err(map_error)?;
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for container in running {
+        let endpoints = container
+            .network_settings
+            .and_then(|settings| settings.networks)
+            .unwrap_or_default();
+        for endpoint in endpoints.into_values() {
+            if let Some(network_id) = endpoint.network_id {
+                *counts.entry(network_id).or_default() += 1;
+            }
+        }
     }
-    Ok(out)
+    Ok(list
+        .into_iter()
+        .map(|item| {
+            let id = item.id.unwrap_or_default();
+            NetworkRow {
+                container_count: counts.get(&id).copied().unwrap_or(0),
+                id,
+                name: item.name.unwrap_or_default(),
+                driver: item.driver.unwrap_or_default(),
+                scope: item.scope.unwrap_or_default(),
+            }
+        })
+        .collect())
 }
 
 pub async fn remove_network(docker: &Docker, id: &str) -> Result<(), AppError> {
     docker.remove_network(id).await.map_err(map_error)
 }
 
-pub async fn volumes(docker: &Docker) -> Result<Vec<Value>, AppError> {
+pub async fn volumes(docker: &Docker) -> Result<Vec<VolumeRow>, AppError> {
     let options = ListVolumesOptionsBuilder::default().build();
     let response = docker
         .list_volumes(Some(options))
@@ -300,13 +340,11 @@ pub async fn volumes(docker: &Docker) -> Result<Vec<Value>, AppError> {
         .volumes
         .unwrap_or_default()
         .into_iter()
-        .map(|volume| {
-            json!({
-                "name": volume.name,
-                "driver": volume.driver,
-                "mountpoint": volume.mountpoint,
-                "created_at": volume.created_at.map(|t| t.to_string()),
-            })
+        .map(|volume| VolumeRow {
+            name: volume.name,
+            driver: volume.driver,
+            mountpoint: volume.mountpoint,
+            created_at: volume.created_at.map(|t| t.to_string()),
         })
         .collect())
 }

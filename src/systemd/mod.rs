@@ -130,15 +130,11 @@ impl Systemd {
             return map;
         };
         if self.supports_json() {
-            if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) {
-                for item in items {
-                    if let (Some(unit), Some(state)) = (
-                        item.get("unit_file").and_then(Value::as_str),
-                        item.get("state").and_then(Value::as_str),
-                    ) {
-                        map.insert(unit.to_string(), state.to_string());
-                    }
-                }
+            if let Ok(items) = serde_json::from_str::<Vec<UnitFileRow>>(&text) {
+                map = items
+                    .into_iter()
+                    .filter_map(|item| Some((item.unit_file?, item.state?)))
+                    .collect();
             }
             return map;
         }
@@ -174,53 +170,24 @@ impl Systemd {
         let text = self.run(&args).await?;
         let states = self.unit_file_states(unit_type).await;
 
-        let mut rows: Vec<(String, String, String, String, String)> = Vec::new();
-        if self.supports_json() {
-            if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) {
-                for item in items {
-                    let field = |key: &str| {
-                        item.get(key)
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string()
-                    };
-                    rows.push((
-                        field("unit"),
-                        field("load"),
-                        field("active"),
-                        field("sub"),
-                        field("description"),
-                    ));
-                }
-            }
+        let rows: Vec<UnitRow> = if self.supports_json() {
+            serde_json::from_str(&text).unwrap_or_default()
         } else {
-            for line in text.lines() {
-                let line = line.trim_start_matches(['●', '*', ' ']).trim();
-                if line.is_empty() {
-                    continue;
-                }
-                let mut parts = line.split_whitespace();
-                let (Some(name), Some(load), Some(active), Some(sub)) =
-                    (parts.next(), parts.next(), parts.next(), parts.next())
-                else {
-                    continue;
-                };
-                let description = parts.collect::<Vec<_>>().join(" ");
-                rows.push((
-                    name.to_string(),
-                    load.to_string(),
-                    active.to_string(),
-                    sub.to_string(),
-                    description,
-                ));
-            }
-        }
+            text.lines().filter_map(parse_plain_unit).collect()
+        };
 
         let keyword = q.unwrap_or_default().to_lowercase();
         let mut units: Vec<Value> = Vec::new();
         let mut loaded: HashSet<String> = HashSet::new();
 
-        for (name, load, active, sub, description) in rows {
+        for UnitRow {
+            unit: name,
+            load,
+            active,
+            sub,
+            description,
+        } in rows
+        {
             loaded.insert(name.clone());
             if !keyword.is_empty()
                 && !name.to_lowercase().contains(&keyword)
@@ -475,6 +442,46 @@ struct JournalLine {
     syslog_identifier: Option<JournalField>,
     #[serde(rename = "_SYSTEMD_UNIT", default)]
     systemd_unit: Option<JournalField>,
+}
+
+#[derive(Deserialize, Default)]
+struct UnitRow {
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    load: String,
+    #[serde(default)]
+    active: String,
+    #[serde(default)]
+    sub: String,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Deserialize)]
+struct UnitFileRow {
+    unit_file: Option<String>,
+    state: Option<String>,
+}
+
+fn parse_plain_unit(line: &str) -> Option<UnitRow> {
+    let line = line.trim_start_matches(['●', '*', ' ']).trim();
+    if line.is_empty() {
+        return None;
+    }
+    let mut parts = line.split_whitespace();
+    let (Some(unit), Some(load), Some(active), Some(sub)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    Some(UnitRow {
+        unit: unit.to_string(),
+        load: load.to_string(),
+        active: active.to_string(),
+        sub: sub.to_string(),
+        description: parts.collect::<Vec<_>>().join(" "),
+    })
 }
 
 fn strip_ansi_csi(text: &str) -> String {

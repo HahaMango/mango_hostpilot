@@ -20,21 +20,37 @@ interface DockerSummary {
   total: number
 }
 
+interface WatchItem {
+  kind: 'systemd' | 'docker'
+  missing: boolean
+  error: string | null
+  active?: string
+  state?: string
+}
+
 const info = ref<SystemInfo | null>(null)
-const systemdSummary = ref({ failed: 0 })
+const watchSummary = ref<{ running: number; total: number } | null>(null)
 const dockerSummary = ref<DockerSummary | null>(null)
 const loading = ref(false)
 const firstLoad = ref(true)
 
+function isRunning(item: WatchItem) {
+  if (item.missing || item.error) return false
+  return item.kind === 'systemd' ? item.active === 'active' : item.state === 'running'
+}
+
 async function load() {
   loading.value = true
   try {
-    const [infoRes, systemdRes] = await Promise.allSettled([
+    const [infoRes, watchRes] = await Promise.allSettled([
       http.get('/api/system/info', { silent: true }),
-      http.get('/api/systemd/summary', { silent: true }),
+      http.get('/api/watch', { silent: true }),
     ])
     if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
-    if (systemdRes.status === 'fulfilled') systemdSummary.value = systemdRes.value.data
+    if (watchRes.status === 'fulfilled') {
+      const items: WatchItem[] = watchRes.value.data.items
+      watchSummary.value = { running: items.filter(isRunning).length, total: items.length }
+    }
 
     // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
     if (!info.value?.docker.available) {
@@ -96,15 +112,9 @@ onMounted(() => {
           <div class="stat-value">{{ formatUptime(info.uptime_seconds) }}</div>
         </el-card>
         <el-card>
-          <div class="stat-label">服务异常</div>
-          <div class="stat-value" :class="{ danger: systemdSummary.failed > 0 }">
-            {{ systemdSummary.failed }}
-          </div>
-        </el-card>
-        <el-card>
-          <div class="stat-label">运行中容器</div>
+          <div class="stat-label">关注运行中 / 总数</div>
           <div class="stat-value">
-            {{ dockerSummary ? `${dockerSummary.running} / ${dockerSummary.total}` : '—' }}
+            {{ watchSummary ? `${watchSummary.running} / ${watchSummary.total}` : '—' }}
           </div>
         </el-card>
       </div>

@@ -43,6 +43,8 @@ struct ContainersQuery {
 #[derive(Debug, Deserialize)]
 struct LogsQuery {
     date: Option<String>,
+    before: Option<String>,
+    limit: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,28 +145,57 @@ async fn container_logs(
 ) -> Result<Json<Value>, AppError> {
     let docker = state.docker().await?;
     let (since, until) = stream::day_range(query.date.as_deref())?;
+    let limit = stream::log_limit(query.limit)?;
+    let before = match stream::log_before(query.before)? {
+        Some(text) => Some(
+            chrono::DateTime::parse_from_rfc3339(&text)
+                .map_err(|_| AppError::bad_request("before 时间格式非法"))?,
+        ),
+        None => None,
+    };
+    let until_ts = match &before {
+        Some(time) => time.timestamp() + 1,
+        None => until.timestamp(),
+    };
     let options =
-        crate::docker::log_options(since.timestamp() as i32, until.timestamp() as i32, 2000);
+        crate::docker::log_options(since.timestamp() as i32, until_ts as i32, limit as u32);
     let stream = docker.logs(&id, Some(options));
     futures::pin_mut!(stream);
-    let mut entries = Vec::new();
+    let mut raw_count = 0;
+    let mut entries: Vec<(String, Value)> = Vec::new();
     while let Some(item) = stream.next().await {
+        raw_count += 1;
         let output =
             item.map_err(|e| AppError::service_unavailable(format!("Docker daemon 不可用: {e}")))?;
         if let Some((source, message)) = stream::log_output_parts(output) {
             let (time, message) = stream::split_timestamp(&message);
-            entries.push(json!({
-                "time": time,
-                "source": source,
-                "message": message,
-            }));
+            if before.as_ref().is_some_and(|boundary| {
+                chrono::DateTime::parse_from_rfc3339(&time)
+                    .is_ok_and(|line_time| line_time >= *boundary)
+            }) {
+                continue;
+            }
+            entries.push((
+                time.clone(),
+                json!({
+                    "time": time,
+                    "source": source,
+                    "message": message,
+                }),
+            ));
         }
     }
-    let truncated = entries.len() >= 2000;
+    let next_before = entries
+        .first()
+        .map(|(time, _)| time.clone())
+        .filter(|time| !time.is_empty());
+    let has_more = raw_count >= limit && next_before.is_some();
+    let lines: Vec<Value> = entries.into_iter().map(|(_, line)| line).collect();
     Ok(Json(json!({
-        "lines": entries,
-        "truncated": truncated,
-        "count": entries.len(),
+        "lines": lines,
+        "has_more": has_more,
+        "next_before": next_before,
+        "count": lines.len(),
     })))
 }
 

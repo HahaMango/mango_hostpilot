@@ -1,7 +1,9 @@
 use crate::errors::AppError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 #[derive(Clone)]
@@ -15,8 +17,6 @@ pub struct LogEntry {
     pub source: String,
     pub message: String,
 }
-
-pub const MAX_LOG_LINES: u32 = 2000;
 
 impl Systemd {
     pub async fn detect() -> Self {
@@ -342,39 +342,139 @@ impl Systemd {
         Ok(json!({ "failed": failed }))
     }
 
+    /// `before` 为上一页最早一行的 `__CURSOR`；为空时返回当天最后 `limit` 行。
     pub async fn history(
         &self,
         name: &str,
         since: chrono::DateTime<chrono::Local>,
         until: chrono::DateTime<chrono::Local>,
-    ) -> Result<(Vec<LogEntry>, bool), AppError> {
+        before: Option<&str>,
+        limit: usize,
+    ) -> Result<LogPage, AppError> {
         Self::validate_unit(name)?;
-        let output = Command::new("journalctl")
-            .args([
-                "-u",
-                name,
-                "-o",
-                "json",
-                "-n",
-                &MAX_LOG_LINES.to_string(),
-                "--since",
-                &format!("@{}", since.timestamp()),
-                "--until",
-                &format!("@{}", until.timestamp()),
-                "--no-pager",
-            ])
-            .output()
-            .await
+        let mut args = vec![
+            "-u".to_string(),
+            name.to_string(),
+            "-o".into(),
+            "json".into(),
+            "-r".into(),
+            "-n".into(),
+            (limit + 2).to_string(),
+            "--no-pager".into(),
+        ];
+        match before {
+            Some(cursor) => args.push(format!("--cursor={cursor}")),
+            None => {
+                args.push("--since".into());
+                args.push(format!("@{}", since.timestamp()));
+                args.push("--until".into());
+                args.push(format!("@{}", until.timestamp()));
+            }
+        }
+        let mut child = Command::new("journalctl")
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
             .map_err(|e| AppError::bad_gateway(format!("无法执行 journalctl: {e}")))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let mut stderr_pipe = child.stderr.take();
+        let stderr_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(pipe) = stderr_pipe.as_mut() {
+                let _ = pipe.read_to_end(&mut buf).await;
+            }
+            buf
+        });
+        let stdout = child.stdout.take().expect("stdout 已配置为 piped");
+        let mut lines = BufReader::new(stdout).lines();
+        let mut newest_first: Vec<(String, i64, LogEntry)> = Vec::with_capacity(limit + 2);
+        while let Some(line) = lines
+            .next_line()
+            .await
+            .map_err(|e| AppError::bad_gateway(format!("读取 journalctl 输出失败: {e}")))?
+        {
+            if let Some(item) = parse_journal_line(&line) {
+                newest_first.push(item);
+            }
+        }
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| AppError::bad_gateway(format!("等待 journalctl 失败: {e}")))?;
+        let stderr = stderr_task.await.unwrap_or_default();
+        if !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
             return Err(AppError::bad_gateway("读取 journalctl 日志失败").with_detail(stderr));
         }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let entries: Vec<LogEntry> = text.lines().filter_map(parse_journal_line).collect();
-        let truncated = entries.len() as u32 >= MAX_LOG_LINES;
-        Ok((entries, truncated))
+        if before.is_some()
+            && newest_first
+                .first()
+                .is_some_and(|(cursor, _, _)| Some(cursor.as_str()) == before)
+        {
+            newest_first.remove(0);
+        }
+        let since_micros = since.timestamp_micros();
+        let reached_start = match newest_first
+            .iter()
+            .position(|(_, micros, _)| *micros < since_micros)
+        {
+            Some(index) => {
+                newest_first.truncate(index);
+                true
+            }
+            None => false,
+        };
+        let has_more = !reached_start && newest_first.len() > limit;
+        newest_first.truncate(limit);
+        let next_before = newest_first.last().map(|(cursor, _, _)| cursor.clone());
+        let lines = newest_first
+            .into_iter()
+            .rev()
+            .map(|(_, _, entry)| entry)
+            .collect();
+        Ok(LogPage {
+            lines,
+            has_more,
+            next_before,
+        })
     }
+}
+
+pub struct LogPage {
+    pub lines: Vec<LogEntry>,
+    pub has_more: bool,
+    pub next_before: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum JournalField {
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+impl JournalField {
+    fn into_text(self) -> String {
+        match self {
+            Self::Text(text) => text,
+            Self::Bytes(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct JournalLine {
+    #[serde(rename = "__CURSOR", default)]
+    cursor: String,
+    #[serde(rename = "__REALTIME_TIMESTAMP", default)]
+    realtime: Option<String>,
+    #[serde(rename = "MESSAGE", default)]
+    message: Option<JournalField>,
+    #[serde(rename = "SYSLOG_IDENTIFIER", default)]
+    syslog_identifier: Option<JournalField>,
+    #[serde(rename = "_SYSTEMD_UNIT", default)]
+    systemd_unit: Option<JournalField>,
 }
 
 fn strip_ansi_csi(text: &str) -> String {
@@ -395,25 +495,19 @@ fn strip_ansi_csi(text: &str) -> String {
     out
 }
 
-pub fn parse_journal_line(line: &str) -> Option<LogEntry> {
-    let value: Value = serde_json::from_str(line).ok()?;
-    let raw = match value.get("MESSAGE") {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(bytes)) => {
-            let bytes: Vec<u8> = bytes
-                .iter()
-                .filter_map(Value::as_u64)
-                .map(|byte| byte as u8)
-                .collect();
-            String::from_utf8_lossy(&bytes).into_owned()
-        }
-        _ => String::new(),
-    };
+fn parse_journal_line(line: &str) -> Option<(String, i64, LogEntry)> {
+    let value: JournalLine = serde_json::from_str(line).ok()?;
+    let raw = value
+        .message
+        .map(JournalField::into_text)
+        .unwrap_or_default();
     let message = strip_ansi_csi(&raw);
-    let time = value
-        .get("__REALTIME_TIMESTAMP")
-        .and_then(Value::as_str)
+    let micros = value
+        .realtime
+        .as_deref()
         .and_then(|micros| micros.parse::<i64>().ok())
+        .unwrap_or(0);
+    let time = Some(micros)
         .and_then(|micros| {
             let beijing = chrono::FixedOffset::east_opt(8 * 3600)?;
             chrono::DateTime::from_timestamp_micros(micros).map(|dt| {
@@ -424,14 +518,17 @@ pub fn parse_journal_line(line: &str) -> Option<LogEntry> {
         })
         .unwrap_or_default();
     let source = value
-        .get("SYSLOG_IDENTIFIER")
-        .or_else(|| value.get("_SYSTEMD_UNIT"))
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    Some(LogEntry {
-        time,
-        source,
-        message,
-    })
+        .syslog_identifier
+        .or(value.systemd_unit)
+        .map(JournalField::into_text)
+        .unwrap_or_default();
+    Some((
+        value.cursor,
+        micros,
+        LogEntry {
+            time,
+            source,
+            message,
+        },
+    ))
 }

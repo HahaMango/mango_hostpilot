@@ -26,6 +26,27 @@ fn local_midnight(day: NaiveDate) -> Result<DateTime<Local>, AppError> {
         .ok_or_else(|| AppError::bad_request("日期超出范围"))
 }
 
+pub const DEFAULT_LOG_LIMIT: usize = 200;
+pub const MAX_LOG_LIMIT: usize = 500;
+
+pub fn log_limit(value: Option<usize>) -> Result<usize, AppError> {
+    match value {
+        None => Ok(DEFAULT_LOG_LIMIT),
+        Some(n) if (1..=MAX_LOG_LIMIT).contains(&n) => Ok(n),
+        Some(_) => Err(AppError::bad_request(format!(
+            "limit 需在 1 到 {MAX_LOG_LIMIT} 之间"
+        ))),
+    }
+}
+
+pub fn log_before(value: Option<String>) -> Result<Option<String>, AppError> {
+    match value.map(|text| text.trim().to_string()) {
+        Some(text) if text.is_empty() => Ok(None),
+        Some(text) if text.len() > 1024 => Err(AppError::bad_request("before 参数过长")),
+        other => Ok(other),
+    }
+}
+
 pub fn sse<S>(stream: S) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>>
 where
     S: futures::Stream<Item = Result<Event, Infallible>> + Send + 'static,

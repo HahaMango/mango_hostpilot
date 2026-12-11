@@ -35,6 +35,8 @@ struct UnitsQuery {
 #[derive(Debug, Deserialize)]
 struct LogsQuery {
     date: Option<String>,
+    before: Option<String>,
+    limit: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,10 +132,16 @@ async fn logs(
     Query(query): Query<LogsQuery>,
 ) -> Result<Json<Value>, AppError> {
     let (since, until) = stream::day_range(query.date.as_deref())?;
-    let (entries, truncated) = state.systemd.history(&name, since, until).await?;
+    let limit = stream::log_limit(query.limit)?;
+    let before = stream::log_before(query.before)?;
+    let page = state
+        .systemd
+        .history(&name, since, until, before.as_deref(), limit)
+        .await?;
     Ok(Json(json!({
-        "lines": entries,
-        "truncated": truncated,
-        "count": entries.len(),
+        "lines": page.lines,
+        "has_more": page.has_more,
+        "next_before": page.next_before,
+        "count": page.lines.len(),
     })))
 }

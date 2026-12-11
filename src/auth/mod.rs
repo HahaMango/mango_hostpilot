@@ -122,6 +122,10 @@ impl LoginLimiter {
     pub fn record_failure(&self, ip: IpAddr) {
         let now = Instant::now();
         let mut map = self.inner.lock().unwrap();
+        map.retain(|_, a| {
+            now.duration_since(a.window_start) <= WINDOW
+                || a.locked_until.is_some_and(|until| until > now)
+        });
         let entry = map.entry(ip).or_insert(Attempts {
             failures: 0,
             window_start: now,

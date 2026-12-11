@@ -261,7 +261,11 @@ fn content_type_for(path: &str) -> &'static str {
 
 fn asset_response(path: &str) -> Option<Response> {
     let file = Assets::get(path)?;
-    let mut response = file.data.into_owned().into_response();
+    let body = match file.data {
+        std::borrow::Cow::Borrowed(bytes) => axum::body::Bytes::from_static(bytes),
+        std::borrow::Cow::Owned(bytes) => axum::body::Bytes::from(bytes),
+    };
+    let mut response = body.into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         content_type_for(path).parse().unwrap(),

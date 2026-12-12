@@ -1,6 +1,5 @@
 use crate::errors::AppError;
 use crate::systemd::Systemd;
-use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -12,7 +11,8 @@ const MAX_KEYWORD_CHARS: usize = 200;
 
 #[derive(Debug, Deserialize)]
 pub struct LogsQuery {
-    pub date: Option<String>,
+    pub since: Option<i64>,
+    pub until: Option<i64>,
     pub before: Option<String>,
     pub limit: Option<usize>,
     pub keyword: Option<String>,
@@ -20,7 +20,7 @@ pub struct LogsQuery {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LogEntry {
-    pub time: String,
+    pub time: Option<i64>,
     pub source: String,
     pub message: String,
 }
@@ -64,24 +64,6 @@ impl Source {
     }
 }
 
-fn day_range(date: Option<&str>) -> Result<(DateTime<Local>, DateTime<Local>), AppError> {
-    let day = match date {
-        Some(text) => NaiveDate::parse_from_str(text, "%Y-%m-%d")
-            .map_err(|_| AppError::bad_request("日期格式应为 YYYY-MM-DD"))?,
-        None => Local::now().date_naive(),
-    };
-    let next = day
-        .succ_opt()
-        .ok_or_else(|| AppError::bad_request("日期超出范围"))?;
-    Ok((local_midnight(day)?, local_midnight(next)?))
-}
-
-fn local_midnight(day: NaiveDate) -> Result<DateTime<Local>, AppError> {
-    day.and_hms_opt(0, 0, 0)
-        .and_then(|naive| naive.and_local_timezone(Local).earliest())
-        .ok_or_else(|| AppError::bad_request("日期超出范围"))
-}
-
 fn log_limit(value: Option<usize>) -> Result<usize, AppError> {
     match value {
         None => Ok(DEFAULT_LOG_LIMIT),
@@ -121,10 +103,12 @@ fn escape_pattern(text: &str) -> String {
     out
 }
 
-/// 按 journalctl 倒序读取一页；`before` 为上一页最早一行的 `__CURSOR`，为空时返回当天最后 `limit` 行。
+/// 按 journalctl 倒序读取一页；`since`/`until` 为毫秒时间戳，`before` 为上一页最早一行的 `__CURSOR`。
 pub async fn history(source: Source, query: LogsQuery) -> Result<LogPage, AppError> {
     let filter = source.filter()?;
-    let (since, until) = day_range(query.date.as_deref())?;
+    let (Some(since), Some(until)) = (query.since, query.until) else {
+        return Err(AppError::bad_request("since 与 until 不能为空"));
+    };
     let limit = log_limit(query.limit)?;
     let before = log_before(query.before)?;
     let keyword = log_keyword(query.keyword)?;
@@ -138,15 +122,13 @@ pub async fn history(source: Source, query: LogsQuery) -> Result<LogPage, AppErr
         (limit + 2).to_string(),
         "--no-pager".into(),
     ]);
-    match &before {
-        Some(cursor) => args.push(format!("--cursor={cursor}")),
-        None => {
-            args.push("--since".into());
-            args.push(format!("@{}", since.timestamp()));
-            args.push("--until".into());
-            args.push(format!("@{}", until.timestamp()));
-        }
+    if let Some(cursor) = &before {
+        args.push(format!("--cursor={cursor}"));
     }
+    args.push("--since".into());
+    args.push(format!("@{}", since.div_euclid(1000)));
+    args.push("--until".into());
+    args.push(format!("@{}", until.div_euclid(1000)));
     if let Some(keyword) = &keyword {
         args.push("-g".into());
         args.push(escape_pattern(keyword));
@@ -270,15 +252,7 @@ fn parse_journal_line(line: &str) -> Option<(String, LogEntry)> {
         .realtime
         .as_deref()
         .and_then(|micros| micros.parse::<i64>().ok())
-        .and_then(|micros| {
-            let beijing = chrono::FixedOffset::east_opt(8 * 3600)?;
-            chrono::DateTime::from_timestamp_micros(micros).map(|dt| {
-                dt.with_timezone(&beijing)
-                    .format("%Y-%m-%d %H:%M:%S%.3f")
-                    .to_string()
-            })
-        })
-        .unwrap_or_default();
+        .map(|micros| micros.div_euclid(1000));
     let source = value
         .syslog_identifier
         .or(value.systemd_unit)

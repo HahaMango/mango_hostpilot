@@ -1,5 +1,5 @@
 export interface LogEntry {
-  time: string
+  time: number | null
   source: string
   message: string
 }

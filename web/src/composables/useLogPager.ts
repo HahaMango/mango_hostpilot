@@ -18,6 +18,14 @@ function todayText() {
   return `${now.getFullYear()}-${month}-${day}`
 }
 
+function dayBounds(text: string) {
+  const [year, month, day] = text.split('-').map(Number)
+  return {
+    since: new Date(year, month - 1, day).getTime(),
+    until: new Date(year, month - 1, day + 1).getTime(),
+  }
+}
+
 export function useLogPager(url: string, view: Ref<HTMLElement | null>) {
   const date = ref(todayText())
   const keyword = ref('')
@@ -27,9 +35,11 @@ export function useLogPager(url: string, view: Ref<HTMLElement | null>) {
   const loading = ref(false)
 
   async function fetchPage(before?: string): Promise<LogPage> {
+    const { since, until } = dayBounds(date.value)
     const { data } = await http.get<LogPage>(url, {
       params: {
-        date: date.value,
+        since,
+        until,
         keyword: keyword.value.trim() || undefined,
         before,
         limit: PAGE_SIZE,

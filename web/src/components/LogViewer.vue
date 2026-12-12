@@ -9,6 +9,22 @@ const { date, keyword, logs, hasMore, loading, reload, onScroll } = useLogPager(
   logView,
 )
 
+const tzLabel = (() => {
+  const minutes = -new Date().getTimezoneOffset()
+  const sign = minutes >= 0 ? '+' : '-'
+  const abs = Math.abs(minutes)
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const mm = String(abs % 60).padStart(2, '0')
+  return `UTC${sign}${hh}:${mm}`
+})()
+
+function formatTime(ms: number | null) {
+  if (ms === null) return '-'
+  const d = new Date(ms)
+  const p = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
+}
+
 onMounted(reload)
 </script>
 
@@ -16,7 +32,7 @@ onMounted(reload)
   <el-card>
     <template #header>
       <div style="display: flex; align-items: center; justify-content: space-between">
-        <span>日志</span>
+        <span>日志 <span class="muted">（{{ tzLabel }}）</span></span>
         <div style="display: flex; align-items: center; gap: 12px">
           <el-input
             v-model="keyword"
@@ -40,7 +56,7 @@ onMounted(reload)
       <div v-if="loading" class="muted">加载中...</div>
       <div v-else-if="!hasMore && logs.length" class="muted">已到最早日志</div>
       <div v-for="(line, index) in logs" :key="index" class="log-line">
-        <span class="log-time">{{ line.time }}</span>
+        <span class="log-time">{{ formatTime(line.time) }}</span>
         <span class="log-source">{{ line.source }}</span>
         <span class="log-message">{{ line.message }}</span>
       </div>

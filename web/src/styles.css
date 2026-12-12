@@ -88,6 +88,17 @@ body {
   overflow-wrap: anywhere;
 }
 
+.clickable-card {
+  cursor: pointer;
+  transition: box-shadow 0.2s;
+}
+
+.clickable-card:hover,
+.clickable-card:focus-visible {
+  box-shadow: 0 2px 12px rgba(64, 158, 255, 0.25);
+  outline: none;
+}
+
 .stat-value.danger {
   color: #f56c6c;
 }

@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { http } from '@/api/http'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
+
+interface ProcessRow {
+  pid: number
+  name: string
+  state: string
+  cpu_percent: number
+  rss_bytes: number
+}
+
+const route = useRoute()
+const router = useRouter()
+const rows = ref<ProcessRow[]>([])
+const loading = ref(false)
+const sortKey = ref<'cpu' | 'mem'>(route.query.sort === 'mem' ? 'mem' : 'cpu')
+
+const stateText: Record<string, string> = {
+  R: '运行',
+  S: '睡眠',
+  D: '磁盘等待',
+  Z: '僵尸',
+  T: '已停止',
+  I: '空闲',
+}
+
+const sortLabel = computed(() => (sortKey.value === 'cpu' ? 'CPU' : '内存'))
+
+async function load() {
+  loading.value = true
+  try {
+    const { data } = await http.get('/api/system/processes', {
+      params: { sort: sortKey.value, limit: 50 },
+    })
+    rows.value = data.processes
+  } finally {
+    loading.value = false
+  }
+}
+
+function changeSort(key: 'cpu' | 'mem') {
+  router.replace({ query: { ...route.query, sort: key } })
+}
+
+watch(
+  () => route.query.sort,
+  (value) => {
+    const key = value === 'mem' ? 'mem' : 'cpu'
+    if (key === sortKey.value) return
+    sortKey.value = key
+    load()
+  },
+)
+
+const { start: startAutoRefresh } = useAutoRefresh(load, 3000)
+
+onMounted(() => {
+  load()
+  startAutoRefresh()
+})
+</script>
+
+<template>
+  <div>
+    <div class="page-header">
+      <h2>进程</h2>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span class="muted">按{{ sortLabel }}降序，前 50 个</span>
+        <el-radio-group
+          :model-value="sortKey"
+          size="small"
+          @update:model-value="(v) => changeSort(v as 'cpu' | 'mem')"
+        >
+          <el-radio-button value="cpu">CPU</el-radio-button>
+          <el-radio-button value="mem">内存</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
+      </div>
+    </div>
+
+    <el-table
+      v-loading="loading"
+      :data="rows"
+      stripe
+      row-key="pid"
+      class="process-table"
+      style="width: 100%"
+    >
+      <el-table-column prop="pid" label="PID" width="200" />
+      <el-table-column prop="name" label="名称" width="360" show-overflow-tooltip />
+      <el-table-column label="CPU" align="center">
+        <template #default="{ row }">
+          <span :class="{ 'sort-active': sortKey === 'cpu' }">
+            {{ row.cpu_percent.toFixed(1) }}%
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="内存" align="center">
+        <template #default="{ row }">
+          <span :class="{ 'sort-active': sortKey === 'mem' }">
+            {{ (row.rss_bytes / 1024 / 1024).toFixed(1) }} MB
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" align="center">
+        <template #default="{ row }">{{ stateText[row.state] ?? row.state }}</template>
+      </el-table-column>
+    </el-table>
+  </div>
+</template>
+
+<style scoped>
+.process-table {
+  font-size: 15px;
+}
+
+.sort-active {
+  font-weight: 600;
+  color: #409eff;
+}
+</style>

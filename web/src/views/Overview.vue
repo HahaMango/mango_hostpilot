@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { useWatchlist, type WatchRow } from '@/composables/useWatchlist'
 
 interface SystemInfo {
   hostname: string
@@ -20,35 +22,70 @@ interface DockerSummary {
   total: number
 }
 
-interface WatchItem {
-  kind: 'systemd' | 'docker'
-  missing: boolean
-  error: string | null
-  active?: string
-  state?: string
+interface SystemMetrics {
+  cpu_percent: number
+  mem_total: number
+  mem_used: number
+  mem_percent: number
 }
 
 const info = ref<SystemInfo | null>(null)
+const metrics = ref<SystemMetrics | null>(null)
+const watchRows = ref<WatchRow[]>([])
 const watchSummary = ref<{ running: number; total: number } | null>(null)
 const dockerSummary = ref<DockerSummary | null>(null)
 const loading = ref(false)
 const firstLoad = ref(true)
+const { toggle } = useWatchlist()
 
-function isRunning(item: WatchItem) {
+function isRunning(item: WatchRow) {
   if (item.missing || item.error) return false
   return item.kind === 'systemd' ? item.active === 'active' : item.state === 'running'
+}
+
+function detailPath(row: WatchRow) {
+  if (row.missing || row.error) return ''
+  if (row.kind === 'systemd') return `/services/${encodeURIComponent(row.key)}`
+  return row.id ? `/containers/${row.id}` : ''
+}
+
+function statusOf(row: WatchRow) {
+  return row.kind === 'systemd' ? row.active : row.state
+}
+
+function tagType(row: WatchRow) {
+  const status = statusOf(row)
+  if (status === 'active' || status === 'running') return 'success'
+  if (status === 'failed') return 'danger'
+  if (status === 'paused') return 'warning'
+  return 'info'
+}
+
+function detailText(row: WatchRow) {
+  if (row.error) return row.error
+  if (row.missing) return '未找到该项，可能已被删除或改名'
+  return row.kind === 'systemd' ? row.sub ?? '-' : '-'
+}
+
+async function unwatch(row: WatchRow) {
+  await toggle(row.kind, row.key)
+  await load()
 }
 
 async function load() {
   loading.value = true
   try {
-    const [infoRes, watchRes] = await Promise.allSettled([
+    const [infoRes, watchRes, metricsRes] = await Promise.allSettled([
       http.get('/api/system/info', { silent: true }),
       http.get('/api/watch', { silent: true }),
+      http.get('/api/system/metrics', { silent: true }),
     ])
     if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
+    if (metricsRes.status === 'fulfilled') metrics.value = metricsRes.value.data
+    else metrics.value = null
     if (watchRes.status === 'fulfilled') {
-      const items: WatchItem[] = watchRes.value.data.items
+      const items: WatchRow[] = watchRes.value.data.items
+      watchRows.value = items
       watchSummary.value = { running: items.filter(isRunning).length, total: items.length }
     }
 
@@ -67,6 +104,16 @@ async function load() {
     loading.value = false
     firstLoad.value = false
   }
+}
+
+const router = useRouter()
+
+function openProcesses(sort: 'cpu' | 'mem') {
+  router.push({ path: '/processes', query: { sort } })
+}
+
+function formatBytes(bytes: number) {
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
 
 function formatUptime(seconds: number) {
@@ -117,6 +164,47 @@ onMounted(() => {
             {{ watchSummary ? `${watchSummary.running} / ${watchSummary.total}` : '—' }}
           </div>
         </el-card>
+        <el-card
+          class="clickable-card"
+          role="button"
+          tabindex="0"
+          @click="openProcesses('cpu')"
+          @keydown.enter="openProcesses('cpu')"
+        >
+          <div class="stat-label">CPU 占用</div>
+          <div class="stat-value">
+            {{ metrics ? `${metrics.cpu_percent.toFixed(1)}%` : '—' }}
+          </div>
+          <el-progress
+            v-if="metrics"
+            :percentage="Math.min(100, Math.round(metrics.cpu_percent))"
+            :show-text="false"
+            :stroke-width="6"
+            style="margin-top: 8px"
+          />
+        </el-card>
+        <el-card
+          class="clickable-card"
+          role="button"
+          tabindex="0"
+          @click="openProcesses('mem')"
+          @keydown.enter="openProcesses('mem')"
+        >
+          <div class="stat-label">内存占用</div>
+          <div class="stat-value">
+            {{ metrics ? `${metrics.mem_percent.toFixed(1)}%` : '—' }}
+          </div>
+          <el-progress
+            v-if="metrics"
+            :percentage="Math.min(100, Math.round(metrics.mem_percent))"
+            :show-text="false"
+            :stroke-width="6"
+            style="margin-top: 8px"
+          />
+          <div v-if="metrics" class="muted" style="margin-top: 4px">
+            {{ formatBytes(metrics.mem_used) }} / {{ formatBytes(metrics.mem_total) }}
+          </div>
+        </el-card>
       </div>
 
       <el-row :gutter="16" style="margin-top: 16px">
@@ -158,6 +246,48 @@ onMounted(() => {
           </el-card>
         </el-col>
       </el-row>
+
+      <el-card header="关注" style="margin-top: 16px">
+        <el-table :data="watchRows" size="small" stripe>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.kind === 'systemd' ? 'primary' : 'success'">
+                {{ row.kind === 'systemd' ? '服务' : '容器' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="名称" min-width="200">
+            <template #default="{ row }">
+              <el-link v-if="detailPath(row)" type="primary" @click="router.push(detailPath(row))">
+                {{ row.name }}
+              </el-link>
+              <span v-else>{{ row.name }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="description" label="描述" min-width="220" show-overflow-tooltip />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag v-if="row.error" type="warning" size="small">未知</el-tag>
+              <el-tag v-else-if="row.missing" type="info" size="small">不存在</el-tag>
+              <el-tag v-else :type="tagType(row)" size="small">{{ statusOf(row) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="子状态 / 状态说明" min-width="220" show-overflow-tooltip>
+            <template #default="{ row }">{{ detailText(row) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button size="small" type="danger" plain @click="unwatch(row)">取消关注</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <div style="padding: 24px 0">
+              <div>暂无关注</div>
+              <div class="muted" style="margin-top: 6px">可在服务页或容器页点击星标添加关注</div>
+            </div>
+          </template>
+        </el-table>
+      </el-card>
     </div>
   </div>
 </template>

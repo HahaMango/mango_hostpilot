@@ -50,7 +50,10 @@ impl SessionStore {
             csrf: csrf.clone(),
             expires_at: Instant::now() + self.ttl,
         };
-        self.inner.lock().unwrap().insert(token.clone(), session);
+        let mut map = self.inner.lock().unwrap();
+        let now = Instant::now();
+        map.retain(|_, s| s.expires_at > now);
+        map.insert(token.clone(), session);
         (token, csrf)
     }
 
@@ -68,14 +71,6 @@ impl SessionStore {
 
     pub fn remove(&self, token: &str) {
         self.inner.lock().unwrap().remove(token);
-    }
-
-    pub fn purge_expired(&self) {
-        let now = Instant::now();
-        self.inner
-            .lock()
-            .unwrap()
-            .retain(|_, session| session.expires_at > now);
     }
 }
 
@@ -222,14 +217,4 @@ pub async fn csrf_middleware(req: Request, next: Next) -> Result<Response, AppEr
         ));
     }
     Ok(next.run(req).await)
-}
-
-pub fn spawn_session_cleanup(state: SharedState) {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(300));
-        loop {
-            ticker.tick().await;
-            state.sessions.purge_expired();
-        }
-    });
 }

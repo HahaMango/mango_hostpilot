@@ -101,7 +101,6 @@ fn hash_password() -> Result<(), String> {
 async fn serve(path: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let config = config::Config::load(&path)?;
     let state = Arc::new(state::AppState::new(config, &path).await?);
-    api::start_cleanup(state.clone());
 
     let listener = tokio::net::TcpListener::bind(&state.config.listen).await?;
     tracing::info!("hostpilot 正在监听 http://{}", listener.local_addr()?);

@@ -1,4 +1,3 @@
-use crate::auth::spawn_session_cleanup;
 use crate::auth::{
     COOKIE_NAME, Session, auth_middleware, client_ip, cookie_token, csrf_middleware,
 };
@@ -9,7 +8,7 @@ use argon2::{Argon2, PasswordVerifier};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, Extension, Request, State},
-    http::{HeaderMap, StatusCode, Uri, header},
+    http::{HeaderMap, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -59,7 +58,8 @@ pub fn router(state: SharedState) -> Router {
             state.clone(),
             auth_middleware,
         ))
-        .layer(middleware::from_fn(sse_headers));
+        .layer(middleware::from_fn(sse_headers))
+        .layer(middleware::from_fn_with_state(state.clone(), request_log));
 
     let assets = Router::new()
         .fallback(static_handler)
@@ -70,6 +70,26 @@ pub fn router(state: SharedState) -> Router {
         .merge(assets)
         .layer(middleware::from_fn(security_headers))
         .with_state(state)
+}
+
+async fn request_log(State(state): State<SharedState>, req: Request, next: Next) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let audited = path.starts_with("/api/")
+        && (method == Method::POST || path == "/api/docker/images/pull/stream");
+    if audited {
+        let connect = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0);
+        let ip = client_ip(req.headers(), connect);
+        let user = cookie_token(req.headers())
+            .and_then(|token| state.sessions.get(&token))
+            .map(|session| session.username)
+            .unwrap_or_else(|| "-".to_string());
+        tracing::info!("请求 ip={ip} user={user} {method} {path}");
+    }
+    next.run(req).await
 }
 
 async fn sse_headers(req: Request, next: Next) -> Response {
@@ -103,10 +123,6 @@ async fn security_headers(req: Request, next: Next) -> Response {
     headers.insert("x-frame-options", "DENY".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
     response
-}
-
-pub fn start_cleanup(state: SharedState) {
-    spawn_session_cleanup(state);
 }
 
 async fn healthz() -> &'static str {
@@ -162,6 +178,7 @@ async fn login(
             .unwrap_or(false);
 
     if !password_ok {
+        tracing::warn!("登录失败 ip={ip} user={}", body.username);
         state.limiter.record_failure(ip);
         return Err(AppError::unauthorized("用户名或口令错误"));
     }

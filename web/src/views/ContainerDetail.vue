@@ -19,6 +19,12 @@ async function action(verb: string) {
   await loadDetail()
 }
 
+function stateType(state?: string) {
+  if (state === 'running') return 'success'
+  if (state === 'paused') return 'warning'
+  return 'info'
+}
+
 async function remove() {
   await ElMessageBox.confirm('确定删除该容器？', '删除容器', { type: 'warning' })
   await http.delete(`/api/docker/containers/${id}`, { params: { force: true } })
@@ -31,7 +37,10 @@ onMounted(loadDetail)
 <template>
   <div>
     <div class="page-header">
-      <h2>容器详情</h2>
+      <h2>
+        容器详情
+        <span v-if="detail" class="unit-name">{{ detail.name }}</span>
+      </h2>
       <div>
         <el-button @click="action('start')">启动</el-button>
         <el-button @click="action('stop')">停止</el-button>
@@ -47,7 +56,9 @@ onMounted(loadDetail)
         <el-descriptions-item label="ID">{{ detail.id }}</el-descriptions-item>
         <el-descriptions-item label="名称">{{ detail.name }}</el-descriptions-item>
         <el-descriptions-item label="镜像">{{ detail.image }}</el-descriptions-item>
-        <el-descriptions-item label="状态">{{ detail.status }}</el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <el-tag size="small" :type="stateType(detail.status)">{{ detail.status }}</el-tag>
+        </el-descriptions-item>
         <el-descriptions-item label="启动时间">{{ detail.started_at || '-' }}</el-descriptions-item>
         <el-descriptions-item label="重启次数">{{ detail.restart_count ?? '-' }}</el-descriptions-item>
         <el-descriptions-item label="命令">
@@ -72,3 +83,12 @@ onMounted(loadDetail)
     <LogViewer :url="`/api/docker/containers/${id}/logs`" />
   </div>
 </template>
+
+<style scoped>
+.unit-name {
+  margin-left: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+</style>

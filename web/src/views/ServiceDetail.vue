@@ -13,6 +13,12 @@ async function loadDetail() {
   detail.value = data
 }
 
+function activeType(state?: string) {
+  if (state === 'active') return 'success'
+  if (state === 'failed') return 'danger'
+  return 'info'
+}
+
 function formatBytes(size: number) {
   const units = ['B', 'KB', 'MB', 'GB']
   let value = size
@@ -45,7 +51,7 @@ onMounted(loadDetail)
     <div class="page-header">
       <h2>
         服务详情
-        <span class="muted" style="font-size: 13px">{{ name }}</span>
+        <span class="unit-name">{{ name }}</span>
       </h2>
       <div>
         <el-button @click="action('start')">启动</el-button>
@@ -58,9 +64,15 @@ onMounted(loadDetail)
     <el-card header="属性" style="margin-bottom: 16px" v-if="detail">
       <el-descriptions :column="2" border size="small">
         <el-descriptions-item label="描述">{{ detail.description }}</el-descriptions-item>
-        <el-descriptions-item label="加载状态">{{ detail.load_state }}</el-descriptions-item>
-        <el-descriptions-item label="活动状态">{{ detail.active_state }}</el-descriptions-item>
-        <el-descriptions-item label="子状态">{{ detail.sub_state }}</el-descriptions-item>
+        <el-descriptions-item label="加载状态">
+          <el-tag size="small" type="info">{{ detail.load_state }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="活动状态">
+          <el-tag size="small" :type="activeType(detail.active_state)">{{ detail.active_state }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="子状态">
+          <el-tag size="small" type="info">{{ detail.sub_state }}</el-tag>
+        </el-descriptions-item>
         <el-descriptions-item label="开机自启">{{ detail.unit_file_state || '-' }}</el-descriptions-item>
         <el-descriptions-item label="主进程 PID">{{ detail.main_pid || '-' }}</el-descriptions-item>
         <el-descriptions-item label="启动时间">
@@ -77,3 +89,12 @@ onMounted(loadDetail)
     <LogViewer :url="`/api/systemd/units/${encodeURIComponent(name)}/logs`" />
   </div>
 </template>
+
+<style scoped>
+.unit-name {
+  margin-left: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+</style>

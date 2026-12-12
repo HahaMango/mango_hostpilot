@@ -3,6 +3,7 @@ mod auth;
 mod config;
 mod docker;
 mod errors;
+mod journal;
 mod state;
 mod systemd;
 mod watchlist;

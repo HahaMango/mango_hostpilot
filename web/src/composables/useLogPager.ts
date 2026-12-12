@@ -11,7 +11,16 @@ export interface LogPage {
 const PAGE_SIZE = 200
 const TOP_THRESHOLD = 40
 
-export function useLogPager(url: string, date: Ref<string | null>, view: Ref<HTMLElement | null>) {
+function todayText() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+export function useLogPager(url: string, view: Ref<HTMLElement | null>) {
+  const date = ref(todayText())
+  const keyword = ref('')
   const logs = ref<LogEntry[]>([])
   const hasMore = ref(false)
   const nextBefore = ref<string | null>(null)
@@ -19,7 +28,12 @@ export function useLogPager(url: string, date: Ref<string | null>, view: Ref<HTM
 
   async function fetchPage(before?: string): Promise<LogPage> {
     const { data } = await http.get<LogPage>(url, {
-      params: { date: date.value || undefined, before, limit: PAGE_SIZE },
+      params: {
+        date: date.value,
+        keyword: keyword.value.trim() || undefined,
+        before,
+        limit: PAGE_SIZE,
+      },
     })
     return data
   }
@@ -73,5 +87,5 @@ export function useLogPager(url: string, date: Ref<string | null>, view: Ref<HTM
     if (view.value && view.value.scrollTop < TOP_THRESHOLD) loadOlder()
   }
 
-  return { logs, hasMore, loading, reload, loadOlder, onScroll }
+  return { date, keyword, logs, hasMore, loading, reload, onScroll }
 }

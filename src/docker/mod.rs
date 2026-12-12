@@ -2,9 +2,8 @@ use crate::errors::AppError;
 use bollard::Docker;
 use bollard::query_parameters::{
     ListContainersOptionsBuilder, ListImagesOptionsBuilder, ListNetworksOptionsBuilder,
-    ListVolumesOptionsBuilder, LogsOptions, LogsOptionsBuilder, RemoveContainerOptionsBuilder,
-    RemoveImageOptionsBuilder, RemoveVolumeOptionsBuilder, RestartContainerOptionsBuilder,
-    StopContainerOptionsBuilder,
+    ListVolumesOptionsBuilder, RemoveContainerOptionsBuilder, RemoveImageOptionsBuilder,
+    RemoveVolumeOptionsBuilder, RestartContainerOptionsBuilder, StopContainerOptionsBuilder,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -384,16 +383,4 @@ pub async fn summary(docker: &Docker) -> Result<Value, AppError> {
         "created": created,
         "total": list.len(),
     }))
-}
-
-pub fn log_options(since: i32, until: i32, tail: u32) -> LogsOptions {
-    LogsOptionsBuilder::default()
-        .follow(false)
-        .stdout(true)
-        .stderr(true)
-        .timestamps(true)
-        .since(since)
-        .until(until)
-        .tail(&tail.to_string())
-        .build()
 }

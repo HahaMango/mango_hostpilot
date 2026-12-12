@@ -1,5 +1,5 @@
-use super::stream;
 use crate::errors::AppError;
+use crate::journal::{LogPage, LogsQuery, Source, history};
 use crate::state::SharedState;
 use crate::systemd::Systemd;
 use axum::{
@@ -30,13 +30,6 @@ struct UnitsQuery {
     unit_type: Option<String>,
     state: Option<String>,
     q: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct LogsQuery {
-    date: Option<String>,
-    before: Option<String>,
-    limit: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,21 +120,8 @@ async fn disable(
 }
 
 async fn logs(
-    State(state): State<SharedState>,
     Path(name): Path<String>,
     Query(query): Query<LogsQuery>,
-) -> Result<Json<Value>, AppError> {
-    let (since, until) = stream::day_range(query.date.as_deref())?;
-    let limit = stream::log_limit(query.limit)?;
-    let before = stream::log_before(query.before)?;
-    let page = state
-        .systemd
-        .history(&name, since, until, before.as_deref(), limit)
-        .await?;
-    Ok(Json(json!({
-        "lines": page.lines,
-        "has_more": page.has_more,
-        "next_before": page.next_before,
-        "count": page.lines.len(),
-    })))
+) -> Result<Json<LogPage>, AppError> {
+    Ok(Json(history(Source::Unit(name), query).await?))
 }

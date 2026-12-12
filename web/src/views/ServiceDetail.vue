@@ -2,18 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { http } from '@/api/http'
-import { useLogPager } from '@/composables/useLogPager'
+import LogViewer from '@/components/LogViewer.vue'
 
 const route = useRoute()
 const name = decodeURIComponent(String(route.params.name))
 const detail = ref<Record<string, string> | null>(null)
-const logDate = ref<string | null>(null)
-const logView = ref<HTMLElement | null>(null)
-const { logs, hasMore, loading, reload: loadLogs, onScroll } = useLogPager(
-  `/api/systemd/units/${encodeURIComponent(name)}/logs`,
-  logDate,
-  logView,
-)
 
 async function loadDetail() {
   const { data } = await http.get(`/api/systemd/units/${encodeURIComponent(name)}`)
@@ -44,9 +37,7 @@ async function action(verb: string) {
   await loadDetail()
 }
 
-onMounted(async () => {
-  await Promise.all([loadDetail(), loadLogs()])
-})
+onMounted(loadDetail)
 </script>
 
 <template>
@@ -83,33 +74,6 @@ onMounted(async () => {
       </el-descriptions>
     </el-card>
 
-    <el-card>
-      <template #header>
-        <div style="display: flex; align-items: center; justify-content: space-between">
-          <span>日志</span>
-          <div style="display: flex; align-items: center; gap: 12px">
-            <el-date-picker
-              v-model="logDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              placeholder="今天"
-              clearable
-              @change="loadLogs"
-            />
-            <el-button size="small" @click="loadLogs">刷新</el-button>
-          </div>
-        </div>
-      </template>
-      <div ref="logView" class="log-view" @scroll="onScroll">
-        <div v-if="loading" class="muted">加载中...</div>
-        <div v-else-if="!hasMore && logs.length" class="muted">已到最早日志</div>
-        <div v-for="(line, index) in logs" :key="index" class="log-line">
-          <span class="log-time">{{ line.time }}</span>
-          <span class="log-source">{{ line.source }}</span>
-          <span class="log-message">{{ line.message }}</span>
-        </div>
-        <div v-if="!logs.length && !loading" class="muted">暂无日志</div>
-      </div>
-    </el-card>
+    <LogViewer :url="`/api/systemd/units/${encodeURIComponent(name)}/logs`" />
   </div>
 </template>

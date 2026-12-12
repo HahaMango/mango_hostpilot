@@ -1,5 +1,6 @@
 use super::stream;
 use crate::errors::AppError;
+use crate::journal::{LogPage, LogsQuery, Source, history};
 use crate::state::SharedState;
 use axum::response::sse::{Event, Sse};
 use axum::{
@@ -8,7 +9,7 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post},
 };
-use futures::{Stream, StreamExt};
+use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::convert::Infallible;
@@ -38,13 +39,6 @@ pub fn routes() -> Router<SharedState> {
 struct ContainersQuery {
     all: Option<bool>,
     q: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct LogsQuery {
-    date: Option<String>,
-    before: Option<String>,
-    limit: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,64 +133,10 @@ async fn remove_container(
 }
 
 async fn container_logs(
-    State(state): State<SharedState>,
     Path(id): Path<String>,
     Query(query): Query<LogsQuery>,
-) -> Result<Json<Value>, AppError> {
-    let docker = state.docker().await?;
-    let (since, until) = stream::day_range(query.date.as_deref())?;
-    let limit = stream::log_limit(query.limit)?;
-    let before = match stream::log_before(query.before)? {
-        Some(text) => Some(
-            chrono::DateTime::parse_from_rfc3339(&text)
-                .map_err(|_| AppError::bad_request("before 时间格式非法"))?,
-        ),
-        None => None,
-    };
-    let until_ts = match &before {
-        Some(time) => time.timestamp() + 1,
-        None => until.timestamp(),
-    };
-    let options =
-        crate::docker::log_options(since.timestamp() as i32, until_ts as i32, limit as u32);
-    let stream = docker.logs(&id, Some(options));
-    futures::pin_mut!(stream);
-    let mut raw_count = 0;
-    let mut entries: Vec<(String, Value)> = Vec::new();
-    while let Some(item) = stream.next().await {
-        raw_count += 1;
-        let output =
-            item.map_err(|e| AppError::service_unavailable(format!("Docker daemon 不可用: {e}")))?;
-        if let Some((source, message)) = stream::log_output_parts(output) {
-            let (time, message) = stream::split_timestamp(&message);
-            if before.as_ref().is_some_and(|boundary| {
-                chrono::DateTime::parse_from_rfc3339(&time)
-                    .is_ok_and(|line_time| line_time >= *boundary)
-            }) {
-                continue;
-            }
-            entries.push((
-                time.clone(),
-                json!({
-                    "time": time,
-                    "source": source,
-                    "message": message,
-                }),
-            ));
-        }
-    }
-    let next_before = entries
-        .first()
-        .map(|(time, _)| time.clone())
-        .filter(|time| !time.is_empty());
-    let has_more = raw_count >= limit && next_before.is_some();
-    let lines: Vec<Value> = entries.into_iter().map(|(_, line)| line).collect();
-    Ok(Json(json!({
-        "lines": lines,
-        "has_more": has_more,
-        "next_before": next_before,
-        "count": lines.len(),
-    })))
+) -> Result<Json<LogPage>, AppError> {
+    Ok(Json(history(Source::Container(id), query).await?))
 }
 
 async fn list_images(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {

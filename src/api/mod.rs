@@ -2,7 +2,7 @@ use crate::auth::{
     COOKIE_NAME, Session, auth_middleware, client_ip, cookie_token, csrf_middleware,
 };
 use crate::errors::AppError;
-use crate::sampler::ProcessRow;
+use crate::sampler::{ProcessRow, read_cmdline};
 use crate::state::SharedState;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::{Argon2, PasswordVerifier};
@@ -274,38 +274,45 @@ async fn system_processes(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
-    let mut rows: Vec<&ProcessRow> = snapshot
-        .iter()
-        .filter(|proc| match keyword.as_deref() {
-            None => true,
-            Some(k) if k.chars().all(|c| c.is_ascii_digit()) => proc.pid.to_string() == k,
-            Some(k) => proc.name.to_lowercase().contains(k),
-        })
-        .collect();
-    rows.sort_by(|a, b| {
-        if by_mem {
-            b.rss_kb.cmp(&a.rss_kb)
-        } else {
-            b.cpu_percent
-                .partial_cmp(&a.cpu_percent)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(b.rss_kb.cmp(&a.rss_kb))
-        }
-    });
-    rows.truncate(query.limit.unwrap_or(50).clamp(1, 200));
-
-    let processes: Vec<Value> = rows
-        .iter()
-        .map(|proc| {
-            json!({
-                "pid": proc.pid,
-                "name": proc.name,
-                "state": proc.state,
-                "cpu_percent": proc.cpu_percent,
-                "rss_bytes": proc.rss_kb * 1024,
+    let limit = query.limit.unwrap_or(30).clamp(1, 200);
+    let processes = tokio::task::spawn_blocking(move || {
+        let mut rows: Vec<&ProcessRow> = snapshot
+            .iter()
+            .filter(|proc| match keyword.as_deref() {
+                None => true,
+                Some(k) if k.chars().all(|c| c.is_ascii_digit()) => proc.pid.to_string() == k,
+                Some(k) => {
+                    proc.name.to_lowercase().contains(k)
+                        || read_cmdline(proc.pid).to_lowercase().contains(k)
+                }
             })
-        })
-        .collect();
+            .collect();
+        rows.sort_by(|a, b| {
+            if by_mem {
+                b.rss_kb.cmp(&a.rss_kb)
+            } else {
+                b.cpu_percent
+                    .partial_cmp(&a.cpu_percent)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(b.rss_kb.cmp(&a.rss_kb))
+            }
+        });
+        rows.truncate(limit);
+        rows.iter()
+            .map(|proc| {
+                json!({
+                    "pid": proc.pid,
+                    "name": proc.name,
+                    "cmdline": read_cmdline(proc.pid),
+                    "state": proc.state,
+                    "cpu_percent": proc.cpu_percent,
+                    "rss_bytes": proc.rss_kb * 1024,
+                })
+            })
+            .collect::<Vec<Value>>()
+    })
+    .await
+    .unwrap_or_default();
 
     Json(json!({
         "sort": sort_name,

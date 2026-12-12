@@ -133,6 +133,22 @@ async fn run_processes(sampler: Arc<Sampler>) {
     }
 }
 
+const CMDLINE_MAX_BYTES: u64 = 512;
+
+/// 按需读取进程完整命令行（NUL 分隔转空格），最多读取 `CMDLINE_MAX_BYTES` 字节；内核线程为空串。
+pub fn read_cmdline(pid: u32) -> String {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(format!("/proc/{pid}/cmdline")) else {
+        return String::new();
+    };
+    let mut buf = Vec::new();
+    if file.take(CMDLINE_MAX_BYTES).read_to_end(&mut buf).is_err() {
+        return String::new();
+    }
+    buf.iter_mut().filter(|b| **b == 0).for_each(|b| *b = b' ');
+    String::from_utf8_lossy(&buf).trim_end().to_string()
+}
+
 pub fn read_cpu_times() -> Option<(u64, u64)> {
     let text = std::fs::read_to_string("/proc/stat").ok()?;
     let fields: Vec<u64> = text

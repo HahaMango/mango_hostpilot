@@ -7,6 +7,7 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 interface ProcessRow {
   pid: number
   name: string
+  cmdline: string
   state: string
   cpu_percent: number
   rss_bytes: number
@@ -36,7 +37,7 @@ async function load() {
   loading.value = true
   try {
     const { data } = await http.get('/api/system/processes', {
-      params: { sort: sortKey.value, limit: 50, q: keyword.value.trim() || undefined },
+      params: { sort: sortKey.value, limit: 30, q: keyword.value.trim() || undefined },
     })
     ready.value = data.ready
     rows.value = data.processes
@@ -82,10 +83,10 @@ onMounted(() => {
           v-model="keyword"
           size="small"
           clearable
-          placeholder="PID 或名称"
+          placeholder="PID、名称或命令"
           style="width: 200px"
         />
-        <span class="muted">按{{ sortLabel }}降序，前 50 个</span>
+        <span class="muted">按{{ sortLabel }}降序，前 30 个</span>
         <el-radio-group
           :model-value="sortKey"
           size="small"
@@ -107,7 +108,10 @@ onMounted(() => {
       style="width: 100%"
     >
       <el-table-column prop="pid" label="PID" width="200" />
-      <el-table-column prop="name" label="名称" width="360" show-overflow-tooltip />
+      <el-table-column prop="name" label="名称" width="200" show-overflow-tooltip />
+      <el-table-column label="命令" width="360" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.cmdline || `[${row.name}]` }}</template>
+      </el-table-column>
       <el-table-column label="CPU" align="center">
         <template #default="{ row }">
           <span :class="{ 'sort-active': sortKey === 'cpu' }">

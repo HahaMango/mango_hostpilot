@@ -20,6 +20,7 @@ use std::net::SocketAddr;
 use tower_http::compression::CompressionLayer;
 
 pub mod docker;
+pub mod ports;
 pub mod stream;
 pub mod systemd;
 pub mod watch;
@@ -50,6 +51,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/system/metrics", get(system_metrics))
         .route("/api/system/processes", get(system_processes))
         .merge(systemd::routes())
+        .merge(ports::routes())
         .merge(docker::routes())
         .merge(watch::routes())
         .layer(middleware::from_fn_with_state(
@@ -277,6 +279,7 @@ fn read_cpu_times() -> Option<(u64, u64)> {
 struct ProcessQuery {
     sort: Option<String>,
     limit: Option<usize>,
+    q: Option<String>,
 }
 
 struct ProcSample {
@@ -298,8 +301,19 @@ async fn system_processes(Query(query): Query<ProcessQuery>) -> Json<Value> {
     };
 
     let by_mem = query.sort.as_deref() == Some("mem");
+    let keyword = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
     let mut rows: Vec<(u32, &ProcSample, f64)> = after
         .iter()
+        .filter(|(pid, proc)| match keyword.as_deref() {
+            None => true,
+            Some(k) if k.chars().all(|c| c.is_ascii_digit()) => pid.to_string() == k,
+            Some(k) => proc.name.to_lowercase().contains(k),
+        })
         .map(|(pid, proc)| {
             let cpu = match before.get(pid) {
                 Some(prev) if total_delta > 0 && proc.ticks >= prev.ticks => {

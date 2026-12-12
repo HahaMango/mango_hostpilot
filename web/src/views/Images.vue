@@ -99,7 +99,7 @@ onBeforeUnmount(() => handle?.close())
       </div>
     </el-card>
 
-    <el-table :data="images" v-loading="loading" size="small" stripe>
+    <el-table :data="images" v-loading="loading" stripe class="list-table">
       <el-table-column label="标签" min-width="240">
         <template #default="{ row }">
           <el-tag v-for="tag in row.tags" :key="tag" size="small" style="margin-right: 6px">

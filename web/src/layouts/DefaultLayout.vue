@@ -45,14 +45,15 @@ async function logout() {
         active-text-color="#409eff"
       >
         <el-menu-item index="/">概览</el-menu-item>
-        <el-menu-item index="/services">服务</el-menu-item>
-        <el-menu-item index="/processes">进程</el-menu-item>
+        <el-menu-item index="/services">Systemd</el-menu-item>
         <el-sub-menu index="docker" :disabled="!dockerAvailable">
           <template #title>Docker</template>
           <el-menu-item index="/containers">容器</el-menu-item>
           <el-menu-item index="/images">镜像</el-menu-item>
           <el-menu-item index="/networks">网络与卷</el-menu-item>
         </el-sub-menu>
+        <el-menu-item index="/processes">进程信息</el-menu-item>
+        <el-menu-item index="/ports">端口信息</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

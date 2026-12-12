@@ -110,7 +110,7 @@ onMounted(() => {
       <el-button type="primary" @click="load">查询</el-button>
     </div>
 
-    <el-table :data="containers" v-loading="loading" size="small" stripe>
+    <el-table :data="containers" v-loading="loading" stripe class="list-table">
       <el-table-column label="关注" width="70" align="center">
         <template #default="{ row }">
           <el-button

@@ -36,6 +36,11 @@ const router = createRouter({
           name: 'processes',
           component: () => import('@/views/Processes.vue'),
         },
+        {
+          path: 'ports',
+          name: 'ports',
+          component: () => import('@/views/Ports.vue'),
+        },
         { path: 'images', name: 'images', component: () => import('@/views/Images.vue') },
         { path: 'networks', name: 'networks', component: () => import('@/views/Networks.vue') },
       ],

@@ -86,7 +86,7 @@ onMounted(() => {
 <template>
   <div>
     <div class="page-header">
-      <h2>服务</h2>
+      <h2>Systemd</h2>
       <div style="display: flex; align-items: center; gap: 12px">
         <span class="muted">
           共 {{ units.length }} 个
@@ -115,7 +115,7 @@ onMounted(() => {
       <el-button type="primary" @click="load">查询</el-button>
     </div>
 
-    <el-table :data="units" v-loading="loading" size="small" stripe>
+    <el-table :data="units" v-loading="loading" stripe class="list-table">
       <el-table-column label="关注" width="70" align="center">
         <template #default="{ row }">
           <el-button

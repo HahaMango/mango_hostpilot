@@ -62,7 +62,7 @@ onMounted(load)
 
     <el-tabs v-model="tab">
       <el-tab-pane label="网络" name="networks">
-        <el-table :data="networks" v-loading="loading" size="small" stripe>
+        <el-table :data="networks" v-loading="loading" stripe class="list-table">
           <el-table-column prop="name" label="名称" min-width="180" />
           <el-table-column prop="driver" label="驱动" width="120" />
           <el-table-column prop="scope" label="范围" width="120" />
@@ -75,7 +75,7 @@ onMounted(load)
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="卷" name="volumes">
-        <el-table :data="volumes" v-loading="loading" size="small" stripe>
+        <el-table :data="volumes" v-loading="loading" stripe class="list-table">
           <el-table-column prop="name" label="名称" min-width="200" />
           <el-table-column prop="driver" label="驱动" width="120" />
           <el-table-column prop="mountpoint" label="挂载点" min-width="260" show-overflow-tooltip />

@@ -17,6 +17,8 @@ const router = useRouter()
 const rows = ref<ProcessRow[]>([])
 const loading = ref(false)
 const sortKey = ref<'cpu' | 'mem'>(route.query.sort === 'mem' ? 'mem' : 'cpu')
+const keyword = ref('')
+let searchTimer: number | undefined
 
 const stateText: Record<string, string> = {
   R: '运行',
@@ -33,13 +35,18 @@ async function load() {
   loading.value = true
   try {
     const { data } = await http.get('/api/system/processes', {
-      params: { sort: sortKey.value, limit: 50 },
+      params: { sort: sortKey.value, limit: 50, q: keyword.value.trim() || undefined },
     })
     rows.value = data.processes
   } finally {
     loading.value = false
   }
 }
+
+watch(keyword, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(load, 300)
+})
 
 function changeSort(key: 'cpu' | 'mem') {
   router.replace({ query: { ...route.query, sort: key } })
@@ -68,6 +75,13 @@ onMounted(() => {
     <div class="page-header">
       <h2>进程</h2>
       <div style="display: flex; align-items: center; gap: 12px">
+        <el-input
+          v-model="keyword"
+          size="small"
+          clearable
+          placeholder="PID 或名称"
+          style="width: 200px"
+        />
         <span class="muted">按{{ sortLabel }}降序，前 50 个</span>
         <el-radio-group
           :model-value="sortKey"
@@ -85,8 +99,8 @@ onMounted(() => {
       v-loading="loading"
       :data="rows"
       stripe
-      row-key="pid"
       class="process-table"
+      :empty-text="keyword.trim() ? '没有匹配的进程' : '暂无数据'"
       style="width: 100%"
     >
       <el-table-column prop="pid" label="PID" width="200" />

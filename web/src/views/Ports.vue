@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { http } from '@/api/http'
-import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 interface PortRow {
   protocol: 'tcp' | 'udp'
@@ -37,11 +36,8 @@ watch(keyword, () => {
 
 watch(proto, load)
 
-const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 5000)
-
 onMounted(() => {
   load()
-  startAutoRefresh()
 })
 </script>
 

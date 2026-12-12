@@ -72,34 +72,43 @@ async function unwatch(row: WatchRow) {
   await load()
 }
 
+async function loadSystem() {
+  const [infoRes, metricsRes] = await Promise.allSettled([
+    http.get('/api/system/info', { silent: true }),
+    http.get('/api/system/metrics', { silent: true }),
+  ])
+  if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
+  if (metricsRes.status === 'fulfilled') metrics.value = metricsRes.value.data
+  else metrics.value = null
+
+  // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
+  if (!info.value?.docker.available) {
+    dockerSummary.value = null
+    return
+  }
+  try {
+    const { data } = await http.get('/api/docker/summary', { silent: true })
+    dockerSummary.value = data
+  } catch {
+    dockerSummary.value = null
+  }
+}
+
+async function loadWatch() {
+  try {
+    const { data } = await http.get('/api/watch', { silent: true })
+    const items: WatchRow[] = data.items
+    watchRows.value = items
+    watchSummary.value = { running: items.filter(isRunning).length, total: items.length }
+  } catch {
+    // 保留上一次的关注数据
+  }
+}
+
 async function load() {
   loading.value = true
   try {
-    const [infoRes, watchRes, metricsRes] = await Promise.allSettled([
-      http.get('/api/system/info', { silent: true }),
-      http.get('/api/watch', { silent: true }),
-      http.get('/api/system/metrics', { silent: true }),
-    ])
-    if (infoRes.status === 'fulfilled') info.value = infoRes.value.data
-    if (metricsRes.status === 'fulfilled') metrics.value = metricsRes.value.data
-    else metrics.value = null
-    if (watchRes.status === 'fulfilled') {
-      const items: WatchRow[] = watchRes.value.data.items
-      watchRows.value = items
-      watchSummary.value = { running: items.filter(isRunning).length, total: items.length }
-    }
-
-    // Docker 不可用时跳过汇总请求，避免轮询反复报错；恢复后由 info 探测自动带回
-    if (!info.value?.docker.available) {
-      dockerSummary.value = null
-      return
-    }
-    try {
-      const { data } = await http.get('/api/docker/summary', { silent: true })
-      dockerSummary.value = data
-    } catch {
-      dockerSummary.value = null
-    }
+    await Promise.all([loadSystem(), loadWatch()])
   } finally {
     loading.value = false
     firstLoad.value = false
@@ -123,7 +132,7 @@ function formatUptime(seconds: number) {
   return `${days} 天 ${hours} 小时 ${minutes} 分`
 }
 
-const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 3000)
+const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(loadSystem, 3000)
 
 onMounted(() => {
   load()
@@ -143,6 +152,7 @@ onMounted(() => {
         </el-icon>
       </h2>
       <div style="display: flex; align-items: center; gap: 12px">
+        <el-switch v-model="autoRefresh" active-text="自动刷新" />
         <span v-if="autoRefresh" class="muted">每 3 秒自动刷新</span>
         <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
       </div>

@@ -1,8 +1,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 
-const enabled = ref(false)
-
-export function useAutoRefresh(load: () => unknown, intervalMs: number) {
+export function useAutoRefresh(load: () => unknown, intervalMs: number, initial = false) {
+  const enabled = ref(initial)
   let timer: number | undefined
 
   function stop() {

@@ -2,11 +2,16 @@ use crate::auth::{LoginLimiter, SessionStore};
 use crate::config::Config;
 use crate::docker::{self, DockerClient, DockerStatus};
 use crate::errors::AppError;
+use crate::sampler::Sampler;
 use crate::systemd::Systemd;
 use crate::watchlist::{self, WatchItem};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
+
+const DOCKER_OK_TTL: Duration = Duration::from_secs(15 * 60);
+const DOCKER_FAIL_TTL: Duration = Duration::from_secs(3);
 
 pub struct AppState {
     pub config: Config,
@@ -15,8 +20,10 @@ pub struct AppState {
     pub systemd: Systemd,
     pub docker: Option<DockerClient>,
     pub docker_error: Option<String>,
+    pub docker_probe: Mutex<Option<(Instant, DockerStatus)>>,
     pub watchlist: Mutex<Vec<WatchItem>>,
     pub watchlist_path: PathBuf,
+    pub sampler: Arc<Sampler>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -53,12 +60,14 @@ impl AppState {
             systemd: Systemd::detect().await,
             docker,
             docker_error,
+            docker_probe: Mutex::new(None),
             watchlist: Mutex::new(watch_items),
             watchlist_path,
+            sampler: Sampler::start(),
         })
     }
 
-    /// 每次调用都实时探测 Docker daemon，不可用时返回 503。
+    /// 探测 Docker daemon（带缓存），不可用时返回 503。
     pub async fn docker(&self) -> Result<&DockerClient, AppError> {
         let client = self.docker.as_ref().ok_or_else(|| {
             AppError::service_unavailable(
@@ -67,7 +76,7 @@ impl AppState {
                     .unwrap_or_else(|| "Docker daemon 不可用".to_string()),
             )
         })?;
-        let status = docker::probe(client).await;
+        let status = self.probe_cached(client).await;
         if !status.available {
             return Err(AppError::service_unavailable(
                 status
@@ -78,10 +87,10 @@ impl AppState {
         Ok(client)
     }
 
-    /// 实时探测 Docker 状态，供 `/api/system/info` 使用。
+    /// 探测 Docker 状态（带缓存），供 `/api/system/info` 使用。
     pub async fn docker_status(&self) -> DockerStatus {
         match &self.docker {
-            Some(client) => docker::probe(client).await,
+            Some(client) => self.probe_cached(client).await,
             None => DockerStatus {
                 available: false,
                 version: String::new(),
@@ -92,5 +101,23 @@ impl AppState {
                 ),
             },
         }
+    }
+
+    /// 成功结果缓存 15 分钟，失败结果只缓存 3 秒；锁覆盖探测过程，并发请求只探测一次。
+    async fn probe_cached(&self, client: &DockerClient) -> DockerStatus {
+        let mut cache = self.docker_probe.lock().await;
+        if let Some((at, status)) = cache.as_ref() {
+            let ttl = if status.available {
+                DOCKER_OK_TTL
+            } else {
+                DOCKER_FAIL_TTL
+            };
+            if at.elapsed() < ttl {
+                return status.clone();
+            }
+        }
+        let status = docker::probe(client).await;
+        *cache = Some((Instant::now(), status.clone()));
+        status
     }
 }

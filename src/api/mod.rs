@@ -2,6 +2,7 @@ use crate::auth::{
     COOKIE_NAME, Session, auth_middleware, client_ip, cookie_token, csrf_middleware,
 };
 use crate::errors::AppError;
+use crate::sampler::ProcessRow;
 use crate::state::SharedState;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::{Argon2, PasswordVerifier};
@@ -222,16 +223,8 @@ async fn logout(State(state): State<SharedState>, headers: HeaderMap) -> Respons
     response
 }
 
-async fn system_metrics() -> Json<Value> {
-    let before = read_cpu_times();
-    tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
-    let after = read_cpu_times();
-    let cpu_percent = match (before, after) {
-        (Some((t0, i0)), Some((t1, i1))) if t1 > t0 => {
-            (1.0 - (i1 - i0) as f64 / (t1 - t0) as f64) * 100.0
-        }
-        _ => 0.0,
-    };
+async fn system_metrics(State(state): State<SharedState>) -> Json<Value> {
+    let cpu_percent = state.sampler.cpu_percent().await;
 
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mem_kb = |key: &str| {
@@ -258,23 +251,6 @@ async fn system_metrics() -> Json<Value> {
     }))
 }
 
-fn read_cpu_times() -> Option<(u64, u64)> {
-    let text = std::fs::read_to_string("/proc/stat").ok()?;
-    let fields: Vec<u64> = text
-        .lines()
-        .next()?
-        .split_whitespace()
-        .skip(1)
-        .filter_map(|v| v.parse().ok())
-        .collect();
-    if fields.len() < 5 {
-        return None;
-    }
-    let total: u64 = fields.iter().take(8).sum();
-    let idle = fields[3] + fields[4];
-    Some((total, idle))
-}
-
 #[derive(Debug, Deserialize)]
 struct ProcessQuery {
     sort: Option<String>,
@@ -282,113 +258,60 @@ struct ProcessQuery {
     q: Option<String>,
 }
 
-struct ProcSample {
-    name: String,
-    state: String,
-    ticks: u64,
-    rss_kb: u64,
-}
-
-async fn system_processes(Query(query): Query<ProcessQuery>) -> Json<Value> {
-    let before = read_processes();
-    let total_before = read_cpu_times().map(|(t, _)| t);
-    tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
-    let after = read_processes();
-    let total_after = read_cpu_times().map(|(t, _)| t);
-    let total_delta = match (total_before, total_after) {
-        (Some(a), Some(b)) if b > a => b - a,
-        _ => 0,
-    };
-
+async fn system_processes(
+    State(state): State<SharedState>,
+    Query(query): Query<ProcessQuery>,
+) -> Json<Value> {
+    state.sampler.demand_processes();
     let by_mem = query.sort.as_deref() == Some("mem");
+    let sort_name = if by_mem { "mem" } else { "cpu" };
+    let Some(snapshot) = state.sampler.processes().await else {
+        return Json(json!({ "sort": sort_name, "ready": false, "processes": [] }));
+    };
     let keyword = query
         .q
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
-    let mut rows: Vec<(u32, &ProcSample, f64)> = after
+    let mut rows: Vec<&ProcessRow> = snapshot
         .iter()
-        .filter(|(pid, proc)| match keyword.as_deref() {
+        .filter(|proc| match keyword.as_deref() {
             None => true,
-            Some(k) if k.chars().all(|c| c.is_ascii_digit()) => pid.to_string() == k,
+            Some(k) if k.chars().all(|c| c.is_ascii_digit()) => proc.pid.to_string() == k,
             Some(k) => proc.name.to_lowercase().contains(k),
-        })
-        .map(|(pid, proc)| {
-            let cpu = match before.get(pid) {
-                Some(prev) if total_delta > 0 && proc.ticks >= prev.ticks => {
-                    (proc.ticks - prev.ticks) as f64 / total_delta as f64 * 100.0
-                }
-                _ => 0.0,
-            };
-            (*pid, proc, cpu)
         })
         .collect();
     rows.sort_by(|a, b| {
         if by_mem {
-            b.1.rss_kb.cmp(&a.1.rss_kb)
+            b.rss_kb.cmp(&a.rss_kb)
         } else {
-            b.2.partial_cmp(&a.2)
+            b.cpu_percent
+                .partial_cmp(&a.cpu_percent)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then(b.1.rss_kb.cmp(&a.1.rss_kb))
+                .then(b.rss_kb.cmp(&a.rss_kb))
         }
     });
     rows.truncate(query.limit.unwrap_or(50).clamp(1, 200));
 
     let processes: Vec<Value> = rows
         .iter()
-        .map(|(pid, proc, cpu)| {
+        .map(|proc| {
             json!({
-                "pid": pid,
+                "pid": proc.pid,
                 "name": proc.name,
                 "state": proc.state,
-                "cpu_percent": cpu,
+                "cpu_percent": proc.cpu_percent,
                 "rss_bytes": proc.rss_kb * 1024,
             })
         })
         .collect();
 
     Json(json!({
-        "sort": if by_mem { "mem" } else { "cpu" },
+        "sort": sort_name,
+        "ready": true,
         "processes": processes,
     }))
-}
-
-fn read_processes() -> std::collections::HashMap<u32, ProcSample> {
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return Default::default();
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-            read_process(pid).map(|sample| (pid, sample))
-        })
-        .collect()
-}
-
-fn read_process(pid: u32) -> Option<ProcSample> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let open = stat.find('(')?;
-    let close = stat.rfind(')')?;
-    let name = stat.get(open + 1..close)?.to_string();
-    let fields: Vec<&str> = stat.get(close + 1..)?.split_whitespace().collect();
-    let state = fields.first()?.to_string();
-    let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
-
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
-    let rss_kb = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))
-        .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    Some(ProcSample {
-        name,
-        state,
-        ticks,
-        rss_kb,
-    })
 }
 
 async fn system_info(State(state): State<SharedState>) -> Json<Value> {

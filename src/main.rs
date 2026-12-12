@@ -4,6 +4,7 @@ mod config;
 mod docker;
 mod errors;
 mod journal;
+mod sampler;
 mod state;
 mod systemd;
 mod watchlist;

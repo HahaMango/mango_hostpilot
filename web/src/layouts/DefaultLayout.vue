@@ -3,7 +3,6 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -20,11 +19,8 @@ async function loadInfo() {
   }
 }
 
-const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(loadInfo, 5000)
-
 onMounted(() => {
   loadInfo()
-  startAutoRefresh()
 })
 
 async function logout() {
@@ -67,7 +63,6 @@ async function logout() {
           gap: 16px;
         "
       >
-        <el-switch v-model="autoRefresh" active-text="自动刷新" />
         <span class="muted">{{ hostname }}</span>
         <el-dropdown>
           <span style="cursor: pointer">{{ auth.username }}</span>

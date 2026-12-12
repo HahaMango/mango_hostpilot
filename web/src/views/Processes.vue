@@ -15,6 +15,7 @@ interface ProcessRow {
 const route = useRoute()
 const router = useRouter()
 const rows = ref<ProcessRow[]>([])
+const ready = ref(false)
 const loading = ref(false)
 const sortKey = ref<'cpu' | 'mem'>(route.query.sort === 'mem' ? 'mem' : 'cpu')
 const keyword = ref('')
@@ -37,6 +38,7 @@ async function load() {
     const { data } = await http.get('/api/system/processes', {
       params: { sort: sortKey.value, limit: 50, q: keyword.value.trim() || undefined },
     })
+    ready.value = data.ready
     rows.value = data.processes
   } finally {
     loading.value = false
@@ -62,7 +64,7 @@ watch(
   },
 )
 
-const { start: startAutoRefresh } = useAutoRefresh(load, 3000)
+const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 5000, true)
 
 onMounted(() => {
   load()
@@ -75,6 +77,7 @@ onMounted(() => {
     <div class="page-header">
       <h2>进程</h2>
       <div style="display: flex; align-items: center; gap: 12px">
+        <el-switch v-model="autoRefresh" active-text="自动刷新" />
         <el-input
           v-model="keyword"
           size="small"
@@ -100,7 +103,7 @@ onMounted(() => {
       :data="rows"
       stripe
       class="process-table"
-      :empty-text="keyword.trim() ? '没有匹配的进程' : '暂无数据'"
+      :empty-text="!ready ? '采样中，请稍候…' : keyword.trim() ? '没有匹配的进程' : '暂无数据'"
       style="width: 100%"
     >
       <el-table-column prop="pid" label="PID" width="200" />

@@ -63,6 +63,22 @@ impl AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        let detail = self.detail.as_deref().unwrap_or("-");
+        if self.status.is_server_error() {
+            tracing::error!(
+                "接口错误 status={} code={} message={} detail={detail}",
+                self.status.as_u16(),
+                self.code,
+                self.message
+            );
+        } else {
+            tracing::warn!(
+                "接口错误 status={} code={} message={} detail={detail}",
+                self.status.as_u16(),
+                self.code,
+                self.message
+            );
+        }
         let body = json!({
             "code": self.code,
             "message": self.message,

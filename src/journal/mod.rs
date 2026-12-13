@@ -113,6 +113,14 @@ pub async fn history(source: Source, query: LogsQuery) -> Result<LogPage, AppErr
     let before = log_before(query.before)?;
     let keyword = log_keyword(query.keyword)?;
 
+    let until_arg = match &before {
+        Some(cursor) => {
+            let micros = cursor_realtime_micros(cursor)
+                .ok_or_else(|| AppError::bad_request("before 游标无效"))?;
+            format!("@{}.{:06}", micros / 1_000_000, micros % 1_000_000)
+        }
+        None => format!("@{}", until.div_euclid(1000)),
+    };
     let mut args = filter;
     args.extend([
         "-o".into(),
@@ -121,14 +129,11 @@ pub async fn history(source: Source, query: LogsQuery) -> Result<LogPage, AppErr
         "-n".into(),
         (limit + 2).to_string(),
         "--no-pager".into(),
+        "--since".into(),
+        format!("@{}", since.div_euclid(1000)),
+        "--until".into(),
+        until_arg,
     ]);
-    if let Some(cursor) = &before {
-        args.push(format!("--cursor={cursor}"));
-    }
-    args.push("--since".into());
-    args.push(format!("@{}", since.div_euclid(1000)));
-    args.push("--until".into());
-    args.push(format!("@{}", until.div_euclid(1000)));
     if let Some(keyword) = &keyword {
         args.push("-g".into());
         args.push(escape_pattern(keyword));
@@ -171,11 +176,10 @@ pub async fn history(source: Source, query: LogsQuery) -> Result<LogPage, AppErr
         let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
         return Err(AppError::bad_gateway("读取 journalctl 日志失败").with_detail(stderr));
     }
-    if before
-        .as_deref()
-        .is_some_and(|cursor| newest_first.first().is_some_and(|(c, _)| c == cursor))
+    if let Some(cursor) = &before
+        && let Some(pos) = newest_first.iter().position(|(c, _)| c == cursor)
     {
-        newest_first.remove(0);
+        newest_first.drain(..=pos);
     }
     let has_more = newest_first.len() > limit;
     newest_first.truncate(limit);
@@ -239,6 +243,13 @@ fn strip_ansi_csi(text: &str) -> String {
         }
     }
     out
+}
+
+fn cursor_realtime_micros(cursor: &str) -> Option<u64> {
+    cursor
+        .split(';')
+        .find_map(|field| field.strip_prefix("t="))
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok())
 }
 
 fn parse_journal_line(line: &str) -> Option<(String, LogEntry)> {

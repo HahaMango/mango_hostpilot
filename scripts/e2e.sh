@@ -16,7 +16,7 @@ cargo build --target-dir /home/chiva/.cache/hostpilot-target --message-format sh
 echo "== hash-password (stdin) =="
 HASH=$(printf '%s\n' "$PASS" | "$BIN" hash-password) || exit 1
 case "$HASH" in
-  \$argon2id\$*) echo "hash ok: ${HASH:0:24}..." ;;
+  \$2b\$*) echo "hash ok: ${HASH:0:24}..." ;;
   *) echo "bad hash: $HASH"; exit 1 ;;
 esac
 

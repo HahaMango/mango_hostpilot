@@ -32,7 +32,7 @@ struct Cli {
 enum Command {
     /// 启动 Web 服务
     Serve,
-    /// 读取口令并输出 Argon2id 散列
+    /// 读取口令并输出 bcrypt 散列
     HashPassword,
 }
 
@@ -68,8 +68,6 @@ fn main() {
 }
 
 fn hash_password() -> Result<(), String> {
-    use argon2::Argon2;
-    use argon2::password_hash::PasswordHasher;
     use std::io::{IsTerminal, Read};
 
     let (password, confirm) = if std::io::stdin().is_terminal() {
@@ -95,8 +93,7 @@ fn hash_password() -> Result<(), String> {
         return Err("两次输入不一致".to_string());
     }
 
-    let hash = Argon2::default()
-        .hash_password(password.as_bytes())
+    let hash = bcrypt::hash(password, bcrypt::DEFAULT_COST)
         .map_err(|e| format!("计算散列失败: {e}"))?;
     println!("{hash}");
     Ok(())

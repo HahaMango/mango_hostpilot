@@ -4,8 +4,6 @@ use crate::auth::{
 use crate::errors::AppError;
 use crate::sampler::{ProcessRow, read_cmdline};
 use crate::state::SharedState;
-use argon2::password_hash::phc::PasswordHash;
-use argon2::{Argon2, PasswordVerifier};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, Extension, Query, Request, State},
@@ -173,14 +171,14 @@ async fn login(
         return Ok(response);
     }
 
-    let password_ok = body.username == state.config.username
-        && PasswordHash::new(&state.config.password_hash)
-            .map(|hash| {
-                Argon2::default()
-                    .verify_password(body.password.as_bytes(), &hash)
-                    .is_ok()
-            })
-            .unwrap_or(false);
+    let password_ok = body.username == state.config.username && {
+        let verify_state = state.clone();
+        tokio::task::spawn_blocking(move || {
+            bcrypt::verify(&body.password, &verify_state.config.password_hash).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false)
+    };
 
     if !password_ok {
         tracing::warn!("登录失败 ip={ip} user={}", body.username);

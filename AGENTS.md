@@ -32,7 +32,7 @@ HostPilot 是单二进制的 Linux 主机运维控制台：Rust（axum + bollard
 
 ## 配置与部署
 
-- 运行时配置默认 `/etc/hostpilot/config.toml`；`password_hash` 必须是合法 Argon2id 散列，否则进程启动即退出。用 `hostpilot hash-password` 生成。本地 `config*.toml` 已 gitignore，从 `deploy/config.example.toml` 复制。
+- 运行时配置默认 `/etc/hostpilot/config.toml`；`password_hash` 必须是合法 bcrypt 散列，否则进程启动即退出。用 `hostpilot hash-password` 生成。本地 `config*.toml` 已 gitignore，从 `deploy/config.example.toml` 复制。
 - 进程以 root 运行以调用 `systemctl`、读取 `/var/run/docker.sock`，默认监听 `127.0.0.1:8080`。`deploy/nginx.conf.example` 已为 SSE 关闭代理缓冲并放宽超时，两者都是实时日志正常工作的前提。
 - `web/dist`、生成声明文件、`node_modules`、本地配置和密钥均已 gitignore，不要提交。
 

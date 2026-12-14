@@ -29,12 +29,12 @@ cargo build --release --target-dir ~/.cache/hostpilot-target
 
 ```bash
 sudo mkdir -p /etc/hostpilot
-sudo ./hostpilot hash-password          # 交互输入两次口令，输出 $argon2id$...
+sudo ./hostpilot hash-password          # 交互输入两次口令，输出 $2b$...
 sudo cp deploy/config.example.toml /etc/hostpilot/config.toml
 sudoedit /etc/hostpilot/config.toml     # 填入 password_hash
 ```
 
-启动时若 `password_hash` 不是合法 Argon2 散列，进程会直接退出。
+启动时若 `password_hash` 不是合法 bcrypt 散列，进程会直接退出。
 
 Docker 状态只在请求时实时探测（`/_ping` 与版本查询各 3 秒超时），没有后台轮询；daemon 不可用时 Docker 相关接口返回 503，恢复后自动可用，无需重启进程。单次 Docker 请求超时由 `docker_request_timeout_secs` 控制。
 

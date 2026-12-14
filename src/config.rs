@@ -58,8 +58,8 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        argon2::password_hash::phc::PasswordHash::new(&self.password_hash).map_err(|e| {
-            format!("配置项 password_hash 不是合法的 Argon2 散列（{e}），请用 `hostpilot hash-password` 生成")
+        self.password_hash.parse::<bcrypt::HashParts>().map_err(|e| {
+            format!("配置项 password_hash 不是合法的 bcrypt 散列（{e}），请用 `hostpilot hash-password` 生成")
         })?;
         if self.username.trim().is_empty() {
             return Err("配置项 username 不能为空".to_string());

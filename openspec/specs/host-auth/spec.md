@@ -1,12 +1,12 @@
 # host-auth Specification
 
 ## Purpose
-提供单管理员身份认证、会话保护、CSRF 防护与登录限速，并附带离线生成 Argon2id 口令散列的命令行工具。
+提供单管理员身份认证、会话保护、CSRF 防护与登录限速，并附带离线生成 bcrypt 口令散列的命令行工具。
 
 ## Requirements
 
 ### Requirement: 管理员口令登录
-系统 SHALL 提供单管理员账号登录，凭据取自配置文件的用户名与 Argon2id 口令散列。登录成功时下发会话 Cookie，并返回 CSRF 令牌。
+系统 SHALL 提供单管理员账号登录，凭据取自配置文件的用户名与 bcrypt 口令散列。登录成功时下发会话 Cookie，并返回 CSRF 令牌。
 
 #### Scenario: 凭据正确
 - **WHEN** 客户端 POST `/api/login` 提交正确用户名与口令
@@ -17,7 +17,7 @@
 - **THEN** 返回 401，错误信息统一为“用户名或口令错误”，不暴露哪一项有误
 
 #### Scenario: 配置文件包含明文口令
-- **WHEN** 配置项 `password_hash` 不是合法的 Argon2id 散列
+- **WHEN** 配置项 `password_hash` 不是合法的 bcrypt 散列
 - **THEN** 进程拒绝启动，并在标准错误输出中指出该项非法
 
 ### Requirement: 会话保护
@@ -54,8 +54,8 @@
 - **THEN** 该 IP 的失败计数归零
 
 ### Requirement: 口令散列生成
-系统 SHALL 提供 `hostpilot hash-password` 子命令，从标准输入或交互式提示读取口令并输出可直接写入配置的 Argon2id 散列。
+系统 SHALL 提供 `hostpilot hash-password` 子命令，从标准输入或交互式提示读取口令并输出可直接写入配置的 bcrypt 散列。
 
 #### Scenario: 生成散列
 - **WHEN** 运行 `hostpilot hash-password` 并输入口令
-- **THEN** 标准输出仅包含一行 `$argon2id$...` 散列，不输出明文口令
+- **THEN** 标准输出仅包含一行 `$2b$...` 散列，不输出明文口令

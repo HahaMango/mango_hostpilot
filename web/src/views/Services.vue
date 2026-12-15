@@ -87,12 +87,7 @@ onMounted(() => {
   <div>
     <div class="page-header">
       <h2>Systemd</h2>
-      <div style="display: flex; align-items: center; gap: 12px">
-        <span class="muted">
-          共 {{ units.length }} 个
-        </span>
-        <el-button :loading="loading" @click="load">刷新</el-button>
-      </div>
+      <span class="muted">共 {{ units.length }} 个</span>
     </div>
 
     <div class="toolbar">

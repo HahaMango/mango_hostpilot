@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Expand, Fold } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 
@@ -8,6 +9,12 @@ const auth = useAuthStore()
 const router = useRouter()
 const hostname = ref('')
 const dockerAvailable = ref(true)
+const collapsed = ref(localStorage.getItem('sidebar-collapsed') === '1')
+
+function toggleCollapse() {
+  collapsed.value = !collapsed.value
+  localStorage.setItem('sidebar-collapsed', collapsed.value ? '1' : '0')
+}
 
 async function loadInfo() {
   try {
@@ -31,14 +38,18 @@ async function logout() {
 
 <template>
   <el-container style="height: 100%">
-    <el-aside width="200px" style="background: #1f2d3d">
-      <div class="brand">HostPilot</div>
+    <el-aside :width="collapsed ? '0px' : '220px'" class="aside" :class="{ hidden: collapsed }">
+      <div class="brand">
+        <span class="brand-mark">HP</span>
+        <span v-if="!collapsed">HostPilot</span>
+      </div>
       <el-menu
         :default-active="$route.path"
+        :collapse="collapsed"
         router
-        background-color="#1f2d3d"
-        text-color="#c0c4cc"
-        active-text-color="#409eff"
+        background-color="#ffffff"
+        text-color="#52525b"
+        active-text-color="#5b5bd6"
       >
         <el-menu-item index="/">概览</el-menu-item>
         <el-menu-item index="/services">Systemd</el-menu-item>
@@ -53,19 +64,19 @@ async function logout() {
       </el-menu>
     </el-aside>
     <el-container>
-      <el-header
-        style="
-          background: #fff;
-          border-bottom: 1px solid #e4e7ed;
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          gap: 16px;
-        "
-      >
-        <span class="muted">{{ hostname }}</span>
+      <el-header class="header">
+        <el-button text circle class="collapse-btn" @click="toggleCollapse">
+          <el-icon :size="18">
+            <Expand v-if="collapsed" />
+            <Fold v-else />
+          </el-icon>
+        </el-button>
+        <span class="host-pill">{{ hostname }}</span>
         <el-dropdown>
-          <span style="cursor: pointer">{{ auth.username }}</span>
+          <span class="user-chip">
+            <span class="avatar">{{ auth.username?.slice(0, 1)?.toUpperCase() }}</span>
+            {{ auth.username }}
+          </span>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
@@ -81,14 +92,109 @@ async function logout() {
 </template>
 
 <style scoped>
+.aside {
+  background: #ffffff;
+  border-right: 1px solid #ebe8e2;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width 0.2s;
+}
+
+.aside.hidden {
+  border-right: 0;
+}
+
 .brand {
-  height: 60px;
+  height: 64px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  white-space: nowrap;
+  color: #27272a;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #7c7cf0, #5b5bd6);
   color: #fff;
-  font-size: 18px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.aside :deep(.el-menu) {
+  border-right: 0;
+  padding: 0 10px;
+}
+
+.aside :deep(.el-menu-item),
+.aside :deep(.el-sub-menu__title) {
+  height: 38px;
+  line-height: 38px;
+  margin: 2px 0;
+  border-radius: 8px;
+}
+
+.aside :deep(.el-menu-item.is-active) {
+  background: #efeefc;
   font-weight: 600;
-  letter-spacing: 1px;
+}
+
+.header {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #ebe8e2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.collapse-btn {
+  margin-right: auto;
+  color: #52525b;
+}
+
+.host-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #f6f5f2;
+  color: #8a8780;
+  font-size: 13px;
+}
+
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: #3f3f46;
+  font-size: 14px;
+}
+
+.user-chip:hover {
+  background: #f6f5f2;
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #efeefc;
+  color: #5b5bd6;
+  font-size: 12px;
+  font-weight: 700;
 }
 </style>

@@ -45,22 +45,22 @@ onMounted(() => {
   <div>
     <div class="page-header">
       <h2>端口</h2>
-      <div style="display: flex; align-items: center; gap: 12px">
-        <el-input
-          v-model="keyword"
-          size="small"
-          clearable
-          placeholder="端口、PID 或进程名"
-          style="width: 220px"
-        />
-        <span class="muted">监听中的 TCP / UDP 端口</span>
-        <el-radio-group v-model="proto" size="small">
-          <el-radio-button value="">全部</el-radio-button>
-          <el-radio-button value="tcp">TCP</el-radio-button>
-          <el-radio-button value="udp">UDP</el-radio-button>
-        </el-radio-group>
-        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
-      </div>
+      <span class="muted">监听中的 TCP / UDP 端口</span>
+    </div>
+
+    <div class="toolbar">
+      <el-input
+        v-model="keyword"
+        clearable
+        placeholder="端口、PID 或进程名"
+        style="width: 240px"
+      />
+      <el-radio-group v-model="proto">
+        <el-radio-button value="">全部</el-radio-button>
+        <el-radio-button value="tcp">TCP</el-radio-button>
+        <el-radio-button value="udp">UDP</el-radio-button>
+      </el-radio-group>
+      <el-button :loading="loading" @click="load()">刷新</el-button>
     </div>
 
     <el-table

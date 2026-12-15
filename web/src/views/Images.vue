@@ -78,7 +78,6 @@ onBeforeUnmount(() => handle?.close())
   <div>
     <div class="page-header">
       <h2>镜像</h2>
-      <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
 
     <div class="toolbar">

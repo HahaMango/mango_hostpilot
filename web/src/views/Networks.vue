@@ -57,7 +57,6 @@ onMounted(load)
   <div>
     <div class="page-header">
       <h2>网络与卷</h2>
-      <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
 
     <el-tabs v-model="tab">

@@ -94,7 +94,6 @@ onMounted(() => {
   <div>
     <div class="page-header">
       <h2>容器</h2>
-      <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
 
     <div class="toolbar">

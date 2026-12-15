@@ -77,26 +77,25 @@ onMounted(() => {
   <div>
     <div class="page-header">
       <h2>进程</h2>
-      <div style="display: flex; align-items: center; gap: 12px">
-        <el-switch v-model="autoRefresh" active-text="自动刷新" />
-        <el-input
-          v-model="keyword"
-          size="small"
-          clearable
-          placeholder="PID、名称或命令"
-          style="width: 200px"
-        />
-        <span class="muted">按{{ sortLabel }}降序，前 30 个</span>
-        <el-radio-group
-          :model-value="sortKey"
-          size="small"
-          @update:model-value="(v) => changeSort(v as 'cpu' | 'mem')"
-        >
-          <el-radio-button value="cpu">CPU</el-radio-button>
-          <el-radio-button value="mem">内存</el-radio-button>
-        </el-radio-group>
-        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
-      </div>
+      <span class="muted">按{{ sortLabel }}降序，前 30 个</span>
+    </div>
+
+    <div class="toolbar">
+      <el-input
+        v-model="keyword"
+        clearable
+        placeholder="PID、名称或命令"
+        style="width: 240px"
+      />
+      <el-radio-group
+        :model-value="sortKey"
+        @update:model-value="(v) => changeSort(v as 'cpu' | 'mem')"
+      >
+        <el-radio-button value="cpu">CPU</el-radio-button>
+        <el-radio-button value="mem">内存</el-radio-button>
+      </el-radio-group>
+      <el-switch v-model="autoRefresh" active-text="自动刷新" />
+      <el-button :loading="loading" @click="load()">刷新</el-button>
     </div>
 
     <el-table
@@ -140,6 +139,6 @@ onMounted(() => {
 
 .sort-active {
   font-weight: 600;
-  color: #409eff;
+  color: #5b5bd6;
 }
 </style>

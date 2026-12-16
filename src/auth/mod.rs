@@ -72,6 +72,10 @@ impl SessionStore {
     pub fn remove(&self, token: &str) {
         self.inner.lock().unwrap().remove(token);
     }
+
+    pub fn clear(&self) {
+        self.inner.lock().unwrap().clear();
+    }
 }
 
 fn to_hex(bytes: &[u8]) -> String {

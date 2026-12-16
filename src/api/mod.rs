@@ -34,6 +34,11 @@ struct LoginRequest {
     password: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct ChangePasswordRequest {
+    new_password: String,
+}
+
 #[derive(Debug, Serialize)]
 struct LoginResponse {
     username: String,
@@ -44,6 +49,7 @@ pub fn router(state: SharedState) -> Router {
     let api = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/login", post(login))
+        .route("/api/account/password", post(change_password))
         .route("/api/logout", post(logout))
         .route("/api/session", get(session_info))
         .route("/api/system/info", get(system_info))
@@ -171,17 +177,18 @@ async fn login(
         return Ok(response);
     }
 
-    let password_ok = body.username == state.config.username && {
-        let verify_state = state.clone();
-        tokio::task::spawn_blocking(move || {
-            bcrypt::verify(&body.password, &verify_state.config.password_hash).unwrap_or(false)
+    let _password_operation = state.password_operations.read().await;
+    let password_hash = state.password_hash.read().await.clone();
+    let LoginRequest { username, password } = body;
+    let password_ok = username == state.config.username
+        && tokio::task::spawn_blocking(move || {
+            bcrypt::verify(&password, &password_hash).unwrap_or(false)
         })
         .await
-        .unwrap_or(false)
-    };
+        .unwrap_or(false);
 
     if !password_ok {
-        tracing::warn!("登录失败 ip={ip} user={}", body.username);
+        tracing::warn!("登录失败 ip={ip} user={username}");
         state.limiter.record_failure(ip);
         return Err(AppError::unauthorized("用户名或口令错误"));
     }
@@ -197,6 +204,40 @@ async fn login(
     response.headers_mut().insert(
         header::SET_COOKIE,
         cookie_header(&state, &token).parse().unwrap(),
+    );
+    Ok(response)
+}
+
+async fn change_password(
+    State(state): State<SharedState>,
+    Json(body): Json<ChangePasswordRequest>,
+) -> Result<Response, AppError> {
+    if body.new_password.chars().count() < 8 {
+        return Err(AppError::bad_request("新口令至少需要 8 个字符"));
+    }
+
+    let _password_operation = state.password_operations.write().await;
+    let new_password = body.new_password;
+    let new_hash =
+        tokio::task::spawn_blocking(move || bcrypt::hash(new_password, bcrypt::DEFAULT_COST))
+            .await
+            .map_err(|_| AppError::internal("新口令处理失败"))?
+            .map_err(|_| AppError::bad_request("新口令无法处理"))?;
+
+    let path = state.config_path.clone();
+    let hash_for_write = new_hash.clone();
+    tokio::task::spawn_blocking(move || crate::config::write_password_hash(&path, &hash_for_write))
+        .await
+        .map_err(|_| AppError::internal("配置文件写入失败"))?
+        .map_err(|error| AppError::internal("配置文件写入失败").with_detail(error))?;
+
+    *state.password_hash.write().await = new_hash;
+    state.sessions.clear();
+
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_cookie_header(&state).parse().unwrap(),
     );
     Ok(response)
 }

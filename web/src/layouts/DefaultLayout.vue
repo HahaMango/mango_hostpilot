@@ -61,6 +61,7 @@ async function logout() {
         </el-sub-menu>
         <el-menu-item index="/processes">进程信息</el-menu-item>
         <el-menu-item index="/ports">端口信息</el-menu-item>
+        <el-menu-item index="/settings">配置</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

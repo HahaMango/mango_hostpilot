@@ -15,6 +15,9 @@ const DOCKER_FAIL_TTL: Duration = Duration::from_secs(3);
 
 pub struct AppState {
     pub config: Config,
+    pub config_path: PathBuf,
+    pub password_hash: tokio::sync::RwLock<String>,
+    pub password_operations: tokio::sync::RwLock<()>,
     pub sessions: SessionStore,
     pub limiter: LoginLimiter,
     pub systemd: Systemd,
@@ -54,7 +57,10 @@ impl AppState {
             }
         };
         Ok(Self {
+            password_hash: tokio::sync::RwLock::new(config.password_hash.clone()),
             config,
+            config_path: config_path.to_path_buf(),
+            password_operations: tokio::sync::RwLock::new(()),
             sessions: SessionStore::new(ttl),
             limiter: LoginLimiter::new(),
             systemd: Systemd::detect().await,

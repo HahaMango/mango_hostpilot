@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { inject, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
@@ -7,10 +7,12 @@ import { useAuthStore } from '@/stores/auth'
 interface RuntimeConfig {
   cookie_secure: boolean
   session_ttl_hours: number
+  nginx_config_path: string
 }
 
 const router = useRouter()
 const auth = useAuthStore()
+const refreshSystemInfo = inject<() => Promise<void>>('refreshSystemInfo')
 const newPassword = ref('')
 const confirmPassword = ref('')
 const loading = ref(false)
@@ -23,6 +25,9 @@ const cookieSaving = ref(false)
 const sessionTtlHours = ref(12)
 const savedSessionTtlHours = ref(12)
 const ttlSaving = ref(false)
+const nginxConfigPath = ref('/etc/nginx/nginx.conf')
+const savedNginxConfigPath = ref('/etc/nginx/nginx.conf')
+const nginxPathSaving = ref(false)
 
 function requestError(error: unknown) {
   const response = (error as { response?: { data?: { message?: string } } })?.response
@@ -37,6 +42,8 @@ async function loadSettings() {
     savedCookieSecure.value = data.cookie_secure
     sessionTtlHours.value = data.session_ttl_hours
     savedSessionTtlHours.value = data.session_ttl_hours
+    nginxConfigPath.value = data.nginx_config_path
+    savedNginxConfigPath.value = data.nginx_config_path
     settingsLoaded.value = true
   } catch {
     settingsError.value = '读取配置失败，请刷新页面重试'
@@ -91,6 +98,34 @@ async function saveSessionTtl() {
     ElMessage.error(requestError(error))
   } finally {
     ttlSaving.value = false
+  }
+}
+
+async function saveNginxConfigPath() {
+  if (settingsLoading.value || nginxPathSaving.value) return
+  if (nginxConfigPath.value === savedNginxConfigPath.value) return
+  if (!nginxConfigPath.value.trim().startsWith('/')) {
+    nginxConfigPath.value = savedNginxConfigPath.value
+    ElMessage.warning('Nginx 配置文件路径必须是绝对路径')
+    return
+  }
+
+  nginxPathSaving.value = true
+  try {
+    const { data } = await http.patch<RuntimeConfig>(
+      '/api/config',
+      { nginx_config_path: nginxConfigPath.value },
+      { silent: true },
+    )
+    nginxConfigPath.value = data.nginx_config_path
+    savedNginxConfigPath.value = data.nginx_config_path
+    await refreshSystemInfo?.()
+    ElMessage.success('Nginx 配置文件路径已保存')
+  } catch (error) {
+    nginxConfigPath.value = savedNginxConfigPath.value
+    ElMessage.error(requestError(error))
+  } finally {
+    nginxPathSaving.value = false
   }
 }
 
@@ -189,6 +224,14 @@ async function submit() {
                   max="8760"
                   :disabled="ttlSaving"
                   @blur="saveSessionTtl"
+                />
+              </el-form-item>
+              <el-form-item label="Nginx 配置文件路径">
+                <el-input
+                  v-model="nginxConfigPath"
+                  :disabled="nginxPathSaving"
+                  placeholder="/etc/nginx/nginx.conf"
+                  @blur="saveNginxConfigPath"
                 />
               </el-form-item>
             </el-form>

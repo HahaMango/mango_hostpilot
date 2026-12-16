@@ -8,6 +8,7 @@ pub const MAX_SESSION_TTL_HOURS: u64 = 8760;
 const MINIMAL_CONFIG: &str = r#"listen = "127.0.0.1:8080"
 username = "admin"
 password_hash = ""
+nginx_config_path = "/etc/nginx/nginx.conf"
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -30,6 +31,8 @@ pub struct Config {
     pub docker_request_timeout_secs: u64,
     #[serde(default)]
     pub cookie_secure: bool,
+    #[serde(default = "default_nginx_config_path")]
+    pub nginx_config_path: String,
 }
 
 fn default_listen() -> String {
@@ -54,6 +57,10 @@ fn default_docker_api_version() -> String {
 
 fn default_docker_request_timeout_secs() -> u64 {
     15
+}
+
+fn default_nginx_config_path() -> String {
+    "/etc/nginx/nginx.conf".to_string()
 }
 
 pub fn default_config_path() -> Result<PathBuf, String> {
@@ -124,14 +131,20 @@ pub fn write_runtime_settings(
     path: &Path,
     cookie_secure: Option<bool>,
     session_ttl_hours: Option<u64>,
+    nginx_config_path: Option<String>,
 ) -> Result<(), String> {
-    if cookie_secure.is_none() && session_ttl_hours.is_none() {
+    if cookie_secure.is_none() && session_ttl_hours.is_none() && nginx_config_path.is_none() {
         return Err("至少需要提供一个可修改的配置项".to_string());
     }
     if session_ttl_hours.is_some_and(|hours| !(1..=MAX_SESSION_TTL_HOURS).contains(&hours)) {
         return Err(format!(
             "配置项 session_ttl_hours 必须在 1 到 {MAX_SESSION_TTL_HOURS} 之间"
         ));
+    }
+    if let Some(value) = nginx_config_path.as_deref()
+        && (value.trim().is_empty() || !Path::new(value).is_absolute())
+    {
+        return Err("配置项 nginx_config_path 必须是非空绝对路径".to_string());
     }
 
     let text = std::fs::read_to_string(path)
@@ -144,6 +157,9 @@ pub fn write_runtime_settings(
     }
     if let Some(value) = session_ttl_hours {
         doc["session_ttl_hours"] = toml_edit::value(value as i64);
+    }
+    if let Some(value) = nginx_config_path {
+        doc["nginx_config_path"] = toml_edit::value(value);
     }
     write_atomic(path, doc.to_string().as_bytes())
 }
@@ -246,6 +262,11 @@ impl Config {
         }
         if self.docker_request_timeout_secs == 0 {
             return Err("配置项 docker_request_timeout_secs 必须大于 0".to_string());
+        }
+        if self.nginx_config_path.trim().is_empty()
+            || !Path::new(&self.nginx_config_path).is_absolute()
+        {
+            return Err("配置项 nginx_config_path 必须是非空绝对路径".to_string());
         }
         Ok(())
     }

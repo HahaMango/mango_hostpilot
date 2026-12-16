@@ -17,6 +17,9 @@ docker_socket = "/var/run/docker.sock"
 # Docker API 版本，默认 1.45（Docker 24+ 均支持）
 docker_api_version = "1.45"
 
+# Nginx 主配置文件路径（默认 /etc/nginx/nginx.conf）
+nginx_config_path = "/etc/nginx/nginx.conf"
+
 # 单次 Docker 请求超时（秒）；本地 unix socket 正常在毫秒级，超时说明 daemon 卡死
 docker_request_timeout_secs = 15
 

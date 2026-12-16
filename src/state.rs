@@ -16,6 +16,7 @@ const DOCKER_FAIL_TTL: Duration = Duration::from_secs(3);
 pub struct AppState {
     pub config: Config,
     pub config_path: PathBuf,
+    pub nginx_config_path: tokio::sync::RwLock<PathBuf>,
     pub cookie_secure: tokio::sync::RwLock<bool>,
     pub config_write_lock: Mutex<()>,
     pub password_hash: tokio::sync::RwLock<String>,
@@ -59,7 +60,9 @@ impl AppState {
             }
         };
         let cookie_secure = config.cookie_secure;
+        let nginx_config_path = PathBuf::from(&config.nginx_config_path);
         Ok(Self {
+            nginx_config_path: tokio::sync::RwLock::new(nginx_config_path),
             cookie_secure: tokio::sync::RwLock::new(cookie_secure),
             config_write_lock: Mutex::new(()),
             password_hash: tokio::sync::RwLock::new(config.password_hash.clone()),

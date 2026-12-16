@@ -20,6 +20,7 @@ use tower_http::compression::CompressionLayer;
 
 pub mod config;
 pub mod docker;
+pub mod nginx;
 pub mod ports;
 pub mod stream;
 pub mod systemd;
@@ -60,6 +61,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(systemd::routes())
         .merge(ports::routes())
         .merge(docker::routes())
+        .merge(nginx::routes())
         .merge(watch::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -388,6 +390,10 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
         .unwrap_or(0.0) as u64;
 
     let docker = state.docker_status().await;
+    let nginx_path = state.nginx_config_path.read().await.clone();
+    let nginx_available = tokio::fs::metadata(nginx_path)
+        .await
+        .is_ok_and(|metadata| metadata.is_file());
 
     Json(json!({
         "hostname": hostname,
@@ -402,6 +408,9 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
             "available": docker.available,
             "version": docker.version,
             "error": docker.error,
+        },
+        "nginx": {
+            "available": nginx_available,
         },
     }))
 }

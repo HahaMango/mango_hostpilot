@@ -44,6 +44,11 @@ const router = createRouter({
         { path: 'images', name: 'images', component: () => import('@/views/Images.vue') },
         { path: 'networks', name: 'networks', component: () => import('@/views/Networks.vue') },
         { path: 'settings', name: 'settings', component: () => import('@/views/Settings.vue') },
+        {
+          path: 'nginx/config',
+          name: 'nginx-config',
+          component: () => import('@/views/NginxConfig.vue'),
+        },
       ],
     },
   ],

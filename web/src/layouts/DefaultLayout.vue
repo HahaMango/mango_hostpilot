@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Expand, Fold } from '@element-plus/icons-vue'
 import { http } from '@/api/http'
@@ -9,6 +9,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const hostname = ref('')
 const dockerAvailable = ref(true)
+const nginxAvailable = ref(false)
 const collapsed = ref(localStorage.getItem('sidebar-collapsed') === '1')
 
 function toggleCollapse() {
@@ -21,10 +22,13 @@ async function loadInfo() {
     const { data } = await http.get('/api/system/info', { silent: true })
     hostname.value = data.hostname
     dockerAvailable.value = Boolean(data.docker?.available)
+    nginxAvailable.value = Boolean(data.nginx?.available)
   } catch {
     hostname.value = ''
   }
 }
+
+provide('refreshSystemInfo', loadInfo)
 
 onMounted(() => {
   loadInfo()
@@ -58,6 +62,10 @@ async function logout() {
           <el-menu-item index="/containers">容器</el-menu-item>
           <el-menu-item index="/images">镜像</el-menu-item>
           <el-menu-item index="/networks">网络与卷</el-menu-item>
+        </el-sub-menu>
+        <el-sub-menu index="nginx" :disabled="!nginxAvailable">
+          <template #title>Nginx</template>
+          <el-menu-item index="/nginx/config">配置</el-menu-item>
         </el-sub-menu>
         <el-menu-item index="/processes">进程信息</el-menu-item>
         <el-menu-item index="/ports">端口信息</el-menu-item>

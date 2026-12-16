@@ -27,22 +27,30 @@ cargo build --release --target-dir ~/.cache/hostpilot-target
 
 ## 配置
 
+配置文件默认位于**当前工作目录**的 `config.toml`。`serve` 与 `hash-password` 在文件不存在时会自动生成最小配置（权限 `0600`），首次使用在希望存放配置的目录中运行：
+
 ```bash
-sudo mkdir -p /etc/hostpilot
-sudo ./hostpilot hash-password          # 交互输入两次口令，输出 $2b$...
-sudo cp deploy/config.example.toml /etc/hostpilot/config.toml
-sudoedit /etc/hostpilot/config.toml     # 填入 password_hash
+./hostpilot hash-password   # 交互输入两次口令，bcrypt 散列直接写回 config.toml
+./hostpilot serve
 ```
 
-启动时若 `password_hash` 不是合法 bcrypt 散列，进程会直接退出。
+若未先设置口令就运行 `serve`，进程会打印包含实际配置路径的 `hash-password` 命令提示并以非 0 状态退出。若当前工作目录不可写，使用 `--config` 指定可写路径：
+
+```bash
+./hostpilot --config /opt/hostpilot/config.toml hash-password
+./hostpilot --config /opt/hostpilot/config.toml serve
+```
+
+启动时若 `password_hash` 缺失、为空或为示例占位符 `$2b$12$REPLACE_ME`，按未设置口令处理；其他非法值会直接报错退出。需要自定义监听地址等其他配置时，可参考 `deploy/config.example.toml` 修改同目录的 `config.toml`。
 
 Docker 状态只在请求时实时探测（`/_ping` 与版本查询各 3 秒超时），没有后台轮询；daemon 不可用时 Docker 相关接口返回 503，恢复后自动可用，无需重启进程。单次 Docker 请求超时由 `docker_request_timeout_secs` 控制。
 
 ## 安装与运行
 
 ```bash
-sudo install -m 0755 hostpilot /usr/local/bin/hostpilot
-sudo cp deploy/hostpilot.service /etc/systemd/system/
+sudo install -D -m 0755 hostpilot /opt/hostpilot/hostpilot
+sudo cp deploy/mango_hostpilot.service /etc/systemd/system/hostpilot.service
+(cd /opt/hostpilot && sudo ./hostpilot hash-password)   # 在 /opt/hostpilot/config.toml 写入口令
 sudo systemctl daemon-reload
 sudo systemctl enable --now hostpilot
 systemctl status hostpilot
@@ -66,14 +74,17 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```bash
 # 后端（WSL）
-cargo run --target-dir ~/.cache/hostpilot-target -- serve --config ./config.dev.toml
+cargo run --target-dir ~/.cache/hostpilot-target -- --config ./config.dev.toml serve
 
 # 前端热更新（Windows）
 cd web && npm run dev   # http://localhost:5173，/api 代理到 127.0.0.1:8080
 ```
 
-本地开发用的 `config.dev.toml` 可直接复制 `deploy/config.example.toml`，把 `password_hash` 换成
-`hostpilot hash-password` 的输出。
+本地开发用的 `config.dev.toml` 可复制 `deploy/config.example.toml`，再运行：
+
+```bash
+cargo run --target-dir ~/.cache/hostpilot-target -- --config ./config.dev.toml hash-password
+```
 
 ## 校验
 

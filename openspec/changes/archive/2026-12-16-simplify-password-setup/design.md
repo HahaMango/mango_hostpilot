@@ -2,7 +2,7 @@
 
 HostPilot 目前默认读取 `/etc/hostpilot/config.toml`，首次部署需要手动复制 `deploy/config.example.toml`、运行 `hostpilot hash-password` 再把散列粘贴进配置。`hash-password` 只负责输出散列，`serve` 启动时 `password_hash` 为必填字段，缺失时只得到 TOML 解析错误。
 
-目标是“只拿一个 `hostpilot` 二进制就能用”：配置文件默认位于二进制所在目录，不存在时自动生成，口令设置直接写回文件，未设置口令启动时给出可执行的提示。
+目标是“只拿一个 `hostpilot` 二进制就能用”：配置文件默认位于当前工作目录，不存在时自动生成，口令设置直接写回文件，未设置口令启动时给出可执行的提示。
 
 ## Goals / Non-Goals
 
@@ -22,12 +22,10 @@ HostPilot 目前默认读取 `/etc/hostpilot/config.toml`，首次部署需要�
 
 ## Decisions
 
-### 默认配置路径：二进制目录下的 `config.toml`
+### 默认配置路径：当前工作目录下的 `config.toml`
 
-使用 `std::env::current_exe()` 获取可执行文件路径，取父目录拼接 `config.toml`。Linux 上 `/proc/self/exe` 会解析符号链接，因此指向真实二进制所在目录。
+使用 `std::env::current_dir()` 获取当前工作目录并拼接 `config.toml`。开发时可直接在项目目录运行；生产部署应固定工作目录，尤其 systemd unit 需配置 `WorkingDirectory`。
 
-- 备选：进程当前工作目录。被 `cd` 和 systemd 工作目录影响，与“单二进制”直觉不符，放弃。
-- 备选：`argv[0]`。受 PATH 与相对路径调用影响，不可靠，放弃。
 - `--config <path>` 显式指定时完全优先，不自动改写路径。
 
 ### 配置缺失与口令未设置的判定
@@ -56,17 +54,16 @@ HostPilot 目前默认读取 `/etc/hostpilot/config.toml`，首次部署需要�
 
 ### 文件系统权限
 
-二进制目录可能不可写（例如安装在 `/usr/local/bin` 且非 root 运行）。此时自动创建失败，错误信息需明确说明目录不可写及 `--config` 用法，不静默回退到其他目录。
+当前工作目录可能不可写。此时自动创建失败，错误信息需明确说明目录不可写及 `--config` 用法，不静默回退到其他目录。
 
 ## Risks / Trade-offs
 
-- [默认配置跟随二进制目录，升级时替换二进制可能改变配置位置] → 只要用户保持二进制路径稳定即可；部署文档建议固定目录或显式 `--config`。
+- [默认配置跟随当前工作目录，启动目录变化可能改变配置位置] → 开发时从项目目录启动；systemd 部署设置固定 `WorkingDirectory`，也可显式传 `--config`。
 - [hash-password 输出变化破坏既有脚本] → 同步更新仓库内 e2e 脚本；文档写明新行为。
 - [以 root 运行并把二进制放在可写目录，配置权限过宽有泄露风险] → 新建配置固定 `0600`，保留原文件更严格权限。
-- [符号链接解析到真实二进制目录而非链接目录] → 文档说明；需要自定义时使用 `--config`。
 
 ## Migration Plan
 
 - 已有部署显式传 `--config /etc/hostpilot/config.toml` 时行为不变。
-- 未传 `--config` 的部署升级后会在二进制目录生成新的 `config.toml`，需改用 `--config` 或迁移旧配置。
+- 未传 `--config` 的部署升级后会在当前工作目录生成新的 `config.toml`，需固定工作目录或迁移旧配置。
 - 回滚只需恢复旧版二进制；自动生成的 `config.toml` 为普通 TOML，无格式不兼容。

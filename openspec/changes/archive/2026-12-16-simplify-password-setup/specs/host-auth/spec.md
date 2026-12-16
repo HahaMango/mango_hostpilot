@@ -1,18 +1,18 @@
 ## ADDED Requirements
 
 ### Requirement: 默认配置文件路径与自动创建
-系统 SHALL 在未通过 `--config` 指定路径时，使用二进制所在目录下的 `config.toml` 作为配置文件路径。`serve` 与 `hash-password` 在配置文件不存在时 SHALL 自动创建最小配置（包含 `listen`、`username` 与空的 `password_hash`），新建文件权限 MUST 为 `0600`。目录不可写时 MUST 返回中文错误并提示可用 `--config` 指定路径。
+系统 SHALL 在未通过 `--config` 指定路径时，使用当前工作目录下的 `config.toml` 作为配置文件路径。`serve` 与 `hash-password` 在配置文件不存在时 SHALL 自动创建最小配置（包含 `listen`、`username` 与空的 `password_hash`），新建文件权限 MUST 为 `0600`。目录不可写时 MUST 返回中文错误并提示可用 `--config` 指定路径。
 
 #### Scenario: 首次运行自动生成配置
-- **WHEN** 二进制所在目录不存在 `config.toml` 且用户运行 `hostpilot serve`
-- **THEN** 在二进制所在目录生成 `config.toml`，权限为 `0600`，其中包含默认 `listen`、`username` 与空 `password_hash`
+- **WHEN** 当前工作目录不存在 `config.toml` 且用户运行 `hostpilot serve`
+- **THEN** 在当前工作目录生成 `config.toml`，权限为 `0600`，其中包含默认 `listen`、`username` 与空 `password_hash`
 
 #### Scenario: 显式指定配置路径
 - **WHEN** 用户运行 `hostpilot serve --config /tmp/custom.toml` 且该文件不存在
-- **THEN** 在 `/tmp/custom.toml` 生成最小配置，不在二进制所在目录创建 `config.toml`
+- **THEN** 在 `/tmp/custom.toml` 生成最小配置，不在当前工作目录创建 `config.toml`
 
 #### Scenario: 二进制目录不可写
-- **WHEN** 二进制所在目录不可写且用户未指定 `--config`
+- **WHEN** 当前工作目录不可写且用户未指定 `--config`
 - **THEN** 命令以非 0 状态退出，错误信息说明目录不可写并提示使用 `--config`
 
 ### Requirement: 启动时未设置口令提示

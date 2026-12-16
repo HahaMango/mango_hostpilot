@@ -1,7 +1,13 @@
 use serde::Deserialize;
-use std::path::Path;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 
-pub const DEFAULT_CONFIG_PATH: &str = "/etc/hostpilot/config.toml";
+pub const PASSWORD_PLACEHOLDER: &str = "$2b$12$REPLACE_ME";
+
+const MINIMAL_CONFIG: &str = r#"listen = "127.0.0.1:8080"
+username = "admin"
+password_hash = ""
+"#;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
@@ -9,6 +15,7 @@ pub struct Config {
     pub listen: String,
     #[serde(default = "default_username")]
     pub username: String,
+    #[serde(default)]
     pub password_hash: String,
     #[serde(default = "default_session_ttl_hours")]
     pub session_ttl_hours: u64,
@@ -48,6 +55,60 @@ fn default_docker_request_timeout_secs() -> u64 {
     15
 }
 
+pub fn default_config_path() -> Result<PathBuf, String> {
+    let dir = std::env::current_dir()
+        .map_err(|e| format!("无法确定当前工作目录: {e}；请使用 --config 指定配置文件路径"))?;
+    Ok(dir.join("config.toml"))
+}
+
+pub fn resolve_path(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
+    match explicit {
+        Some(path) => Ok(path),
+        None => default_config_path(),
+    }
+}
+
+pub fn ensure_exists(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "无法创建配置文件所在目录 {}: {e}；目标目录可能不可写，请使用 --config 指定可写路径",
+                parent.display()
+            )
+        })?;
+    }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(mut file) => {
+            use std::io::Write;
+            file.write_all(MINIMAL_CONFIG.as_bytes())
+                .and_then(|_| file.sync_all())
+                .map_err(|e| {
+                    format!(
+                        "无法写入配置文件 {}: {e}；目标目录可能不可写，请使用 --config 指定可写路径",
+                        path.display()
+                    )
+                })?;
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(format!(
+            "无法创建配置文件 {}: {e}；目标目录可能不可写，请使用 --config 指定可写路径",
+            path.display()
+        )),
+    }
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
@@ -57,10 +118,20 @@ impl Config {
         Ok(config)
     }
 
-    pub fn validate(&self) -> Result<(), String> {
-        self.password_hash.parse::<bcrypt::HashParts>().map_err(|e| {
-            format!("配置项 password_hash 不是合法的 bcrypt 散列（{e}），请用 `hostpilot hash-password` 生成")
+    /// 返回 Ok(false) 表示口令尚未设置（缺失、空串或示例占位符）。
+    pub fn password_is_set(&self) -> Result<bool, String> {
+        let hash = self.password_hash.trim();
+        if hash.is_empty() || hash == PASSWORD_PLACEHOLDER {
+            return Ok(false);
+        }
+        hash.parse::<bcrypt::HashParts>().map_err(|e| {
+            format!("配置项 password_hash 不是合法的 bcrypt 散列（{e}），请用 `hostpilot hash-password` 设置口令")
         })?;
+        Ok(true)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        self.password_is_set()?;
         if self.username.trim().is_empty() {
             return Err("配置项 username 不能为空".to_string());
         }

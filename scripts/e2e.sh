@@ -14,19 +14,17 @@ echo "== build =="
 cargo build --target-dir /home/chiva/.cache/hostpilot-target --message-format short 2>&1 | tail -2 || exit 1
 
 echo "== hash-password (stdin) =="
-HASH=$(printf '%s\n' "$PASS" | "$BIN" hash-password) || exit 1
-case "$HASH" in
-  \$2b\$*) echo "hash ok: ${HASH:0:24}..." ;;
-  *) echo "bad hash: $HASH"; exit 1 ;;
-esac
-
+rm -f "$CFG"
 cat > "$CFG" <<EOF
 listen = "127.0.0.1:${PORT}"
 username = "admin"
-password_hash = "${HASH}"
+password_hash = ""
 session_ttl_hours = 1
 docker_socket = "/var/run/docker.sock"
 EOF
+printf '%s\n' "$PASS" | "$BIN" --config "$CFG" hash-password || exit 1
+grep -q '^password_hash = "\$2b\$' "$CFG" || { echo "bad hash in $CFG"; cat "$CFG"; exit 1; }
+echo "hash written to $CFG"
 
 echo "== start server =="
 RUST_LOG=info "$BIN" serve --config "$CFG" >/tmp/hp.log 2>&1 &

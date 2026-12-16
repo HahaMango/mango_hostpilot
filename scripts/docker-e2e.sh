@@ -9,14 +9,15 @@ PASS="testpass123"
 CFG=/tmp/hp-docker.toml
 COOKIE=/tmp/hp-docker-cookie.txt
 
-HASH=$(printf '%s\n' "$PASS" | "$BIN" hash-password) || exit 1
+rm -f "$CFG"
 cat > "$CFG" <<EOF
 listen = "127.0.0.1:${PORT}"
 username = "admin"
-password_hash = "${HASH}"
+password_hash = ""
 session_ttl_hours = 1
 docker_socket = "/var/run/docker.sock"
 EOF
+printf '%s\n' "$PASS" | "$BIN" --config "$CFG" hash-password || exit 1
 
 "$BIN" serve --config "$CFG" >/tmp/hp-docker.log 2>&1 &
 PID=$!

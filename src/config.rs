@@ -3,6 +3,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub const PASSWORD_PLACEHOLDER: &str = "$2b$12$REPLACE_ME";
+pub const MAX_SESSION_TTL_HOURS: u64 = 8760;
 
 const MINIMAL_CONFIG: &str = r#"listen = "127.0.0.1:8080"
 username = "admin"
@@ -119,6 +120,34 @@ pub fn write_password_hash(path: &Path, hash: &str) -> Result<(), String> {
     write_atomic(path, doc.to_string().as_bytes())
 }
 
+pub fn write_runtime_settings(
+    path: &Path,
+    cookie_secure: Option<bool>,
+    session_ttl_hours: Option<u64>,
+) -> Result<(), String> {
+    if cookie_secure.is_none() && session_ttl_hours.is_none() {
+        return Err("至少需要提供一个可修改的配置项".to_string());
+    }
+    if session_ttl_hours.is_some_and(|hours| !(1..=MAX_SESSION_TTL_HOURS).contains(&hours)) {
+        return Err(format!(
+            "配置项 session_ttl_hours 必须在 1 到 {MAX_SESSION_TTL_HOURS} 之间"
+        ));
+    }
+
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("无法读取配置文件 {}: {e}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("配置文件解析失败 {}: {e}", path.display()))?;
+    if let Some(value) = cookie_secure {
+        doc["cookie_secure"] = toml_edit::value(value);
+    }
+    if let Some(value) = session_ttl_hours {
+        doc["session_ttl_hours"] = toml_edit::value(value as i64);
+    }
+    write_atomic(path, doc.to_string().as_bytes())
+}
+
 fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
@@ -209,6 +238,11 @@ impl Config {
         self.password_is_set()?;
         if self.username.trim().is_empty() {
             return Err("配置项 username 不能为空".to_string());
+        }
+        if !(1..=MAX_SESSION_TTL_HOURS).contains(&self.session_ttl_hours) {
+            return Err(format!(
+                "配置项 session_ttl_hours 必须在 1 到 {MAX_SESSION_TTL_HOURS} 之间"
+            ));
         }
         if self.docker_request_timeout_secs == 0 {
             return Err("配置项 docker_request_timeout_secs 必须大于 0".to_string());

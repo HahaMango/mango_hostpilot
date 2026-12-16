@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower_http::compression::CompressionLayer;
 
+pub mod config;
 pub mod docker;
 pub mod ports;
 pub mod stream;
@@ -55,6 +56,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/system/info", get(system_info))
         .route("/api/system/metrics", get(system_metrics))
         .route("/api/system/processes", get(system_processes))
+        .merge(config::routes())
         .merge(systemd::routes())
         .merge(ports::routes())
         .merge(docker::routes())
@@ -138,20 +140,18 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-fn cookie_header(state: &SharedState, token: &str) -> String {
-    let mut cookie = format!(
-        "{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}",
-        state.config.session_ttl_hours.max(1) * 3600
-    );
-    if state.config.cookie_secure {
+fn cookie_header(token: &str, max_age_secs: u64, cookie_secure: bool) -> String {
+    let mut cookie =
+        format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age_secs}");
+    if cookie_secure {
         cookie.push_str("; Secure");
     }
     cookie
 }
 
-fn clear_cookie_header(state: &SharedState) -> String {
+fn clear_cookie_header(cookie_secure: bool) -> String {
     let mut cookie = format!("{COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
-    if state.config.cookie_secure {
+    if cookie_secure {
         cookie.push_str("; Secure");
     }
     cookie
@@ -194,7 +194,8 @@ async fn login(
     }
 
     state.limiter.clear(ip);
-    let (token, csrf) = state.sessions.create(&state.config.username);
+    let (token, csrf, ttl) = state.sessions.create(&state.config.username);
+    let cookie_secure = *state.cookie_secure.read().await;
     let response = Json(LoginResponse {
         username: state.config.username.clone(),
         csrf,
@@ -203,7 +204,9 @@ async fn login(
     let mut response = response;
     response.headers_mut().insert(
         header::SET_COOKIE,
-        cookie_header(&state, &token).parse().unwrap(),
+        cookie_header(&token, ttl.as_secs(), cookie_secure)
+            .parse()
+            .unwrap(),
     );
     Ok(response)
 }
@@ -224,6 +227,7 @@ async fn change_password(
             .map_err(|_| AppError::internal("新口令处理失败"))?
             .map_err(|_| AppError::bad_request("新口令无法处理"))?;
 
+    let _config_write = state.config_write_lock.lock().await;
     let path = state.config_path.clone();
     let hash_for_write = new_hash.clone();
     tokio::task::spawn_blocking(move || crate::config::write_password_hash(&path, &hash_for_write))
@@ -234,10 +238,11 @@ async fn change_password(
     *state.password_hash.write().await = new_hash;
     state.sessions.clear();
 
+    let cookie_secure = *state.cookie_secure.read().await;
     let mut response = StatusCode::NO_CONTENT.into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        clear_cookie_header(&state).parse().unwrap(),
+        clear_cookie_header(cookie_secure).parse().unwrap(),
     );
     Ok(response)
 }
@@ -254,10 +259,11 @@ async fn logout(State(state): State<SharedState>, headers: HeaderMap) -> Respons
     if let Some(token) = cookie_token(&headers) {
         state.sessions.remove(&token);
     }
+    let cookie_secure = *state.cookie_secure.read().await;
     let mut response = StatusCode::NO_CONTENT.into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        clear_cookie_header(&state).parse().unwrap(),
+        clear_cookie_header(cookie_secure).parse().unwrap(),
     );
     response
 }

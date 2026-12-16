@@ -27,18 +27,27 @@ pub struct Session {
 
 pub struct SessionStore {
     inner: Mutex<HashMap<String, Session>>,
-    ttl: Duration,
+    ttl: std::sync::RwLock<Duration>,
 }
 
 impl SessionStore {
     pub fn new(ttl: Duration) -> Self {
         Self {
             inner: Mutex::new(HashMap::new()),
-            ttl,
+            ttl: std::sync::RwLock::new(ttl),
         }
     }
 
-    pub fn create(&self, username: &str) -> (String, String) {
+    pub fn set_ttl(&self, ttl: Duration) {
+        *self.ttl.write().unwrap() = ttl;
+    }
+
+    pub fn ttl(&self) -> Duration {
+        *self.ttl.read().unwrap()
+    }
+
+    pub fn create(&self, username: &str) -> (String, String, Duration) {
+        let ttl = self.ttl();
         let mut rand_bytes = [0u8; 32];
         getrandom::fill(&mut rand_bytes).expect("系统随机数不可用");
         let token = to_hex(&rand_bytes);
@@ -48,13 +57,13 @@ impl SessionStore {
         let session = Session {
             username: username.to_string(),
             csrf: csrf.clone(),
-            expires_at: Instant::now() + self.ttl,
+            expires_at: Instant::now() + ttl,
         };
         let mut map = self.inner.lock().unwrap();
         let now = Instant::now();
         map.retain(|_, s| s.expires_at > now);
         map.insert(token.clone(), session);
-        (token, csrf)
+        (token, csrf, ttl)
     }
 
     pub fn get(&self, token: &str) -> Option<Session> {

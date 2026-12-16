@@ -80,7 +80,10 @@ onMounted(loadDetail)
       </el-descriptions>
     </el-card>
 
-    <LogViewer :url="`/api/docker/containers/${id}/logs`" />
+    <LogViewer
+      v-if="detail"
+      :url="`/api/docker/containers/${encodeURIComponent(detail.name.replace(/^\//, ''))}/logs`"
+    />
   </div>
 </template>
 

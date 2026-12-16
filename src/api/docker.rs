@@ -24,7 +24,7 @@ pub fn routes() -> Router<SharedState> {
         .route("/api/docker/containers/{id}/restart", post(restart))
         .route("/api/docker/containers/{id}/pause", post(pause))
         .route("/api/docker/containers/{id}/unpause", post(unpause))
-        .route("/api/docker/containers/{id}/logs", get(container_logs))
+        .route("/api/docker/containers/{name}/logs", get(container_logs))
         .route("/api/docker/images", get(list_images))
         .route("/api/docker/images/{id}", delete(remove_image))
         .route("/api/docker/images/pull/stream", get(pull_image))
@@ -133,10 +133,10 @@ async fn remove_container(
 }
 
 async fn container_logs(
-    Path(id): Path<String>,
+    Path(name): Path<String>,
     Query(query): Query<LogsQuery>,
 ) -> Result<Json<LogPage>, AppError> {
-    Ok(Json(history(Source::Container(id), query).await?))
+    Ok(Json(history(Source::ContainerName(name), query).await?))
 }
 
 async fn list_images(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {

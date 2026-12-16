@@ -35,7 +35,7 @@ pub struct LogPage {
 
 pub enum Source {
     Unit(String),
-    Container(String),
+    ContainerName(String),
 }
 
 impl Source {
@@ -45,20 +45,16 @@ impl Source {
                 Systemd::validate_unit(name)?;
                 Ok(vec!["-u".into(), name.clone()])
             }
-            Self::Container(id) => {
-                let valid = (12..=64).contains(&id.len())
-                    && id
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            Self::ContainerName(name) => {
+                let name = name.strip_prefix('/').unwrap_or(name);
+                let mut chars = name.chars();
+                let valid = name.len() <= 255
+                    && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+                    && chars.all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
                 if !valid {
-                    return Err(AppError::bad_request("容器 ID 格式非法"));
+                    return Err(AppError::bad_request("容器名称格式非法"));
                 }
-                let field = if id.len() == 64 {
-                    "CONTAINER_ID_FULL"
-                } else {
-                    "CONTAINER_ID"
-                };
-                Ok(vec![format!("{field}={id}")])
+                Ok(vec![format!("CONTAINER_NAME={name}")])
             }
         }
     }

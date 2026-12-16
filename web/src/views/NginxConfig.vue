@@ -105,7 +105,6 @@ onMounted(loadConfig)
           v-model="content"
           class="config-editor"
           type="textarea"
-          :autosize="{ minRows: 24, maxRows: 40 }"
           spellcheck="false"
           aria-label="Nginx 配置文件内容"
         />
@@ -168,6 +167,9 @@ onMounted(loadConfig)
 }
 
 .config-editor :deep(.el-textarea__inner) {
+  box-sizing: border-box;
+  height: calc(100dvh - 300px);
+  min-height: 120px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -185,6 +187,10 @@ onMounted(loadConfig)
 @media (max-width: 640px) {
   .page-header {
     flex-direction: column;
+  }
+
+  .config-editor :deep(.el-textarea__inner) {
+    height: calc(100dvh - 360px);
   }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { http } from '@/api/http'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -17,6 +17,7 @@ const route = useRoute()
 const router = useRouter()
 const rows = ref<ProcessRow[]>([])
 const ready = ref(false)
+const cpuReady = ref(false)
 const loading = ref(false)
 const sortKey = ref<'cpu' | 'mem'>(route.query.sort === 'mem' ? 'mem' : 'cpu')
 const keyword = ref('')
@@ -34,12 +35,14 @@ const stateText: Record<string, string> = {
 const sortLabel = computed(() => (sortKey.value === 'cpu' ? 'CPU' : '内存'))
 
 async function load() {
+  if (loading.value) return
   loading.value = true
   try {
     const { data } = await http.get('/api/system/processes', {
       params: { sort: sortKey.value, limit: 30, q: keyword.value.trim() || undefined },
     })
     ready.value = data.ready
+    cpuReady.value = data.cpu_ready
     rows.value = data.processes
   } finally {
     loading.value = false
@@ -65,11 +68,15 @@ watch(
   },
 )
 
-const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 5000, true)
+const { enabled: autoRefresh, start: startAutoRefresh } = useAutoRefresh(load, 3000, true)
 
 onMounted(() => {
   load()
   startAutoRefresh()
+})
+
+onBeforeUnmount(() => {
+  window.clearTimeout(searchTimer)
 })
 </script>
 
@@ -95,11 +102,10 @@ onMounted(() => {
         <el-radio-button value="mem">内存</el-radio-button>
       </el-radio-group>
       <el-switch v-model="autoRefresh" active-text="自动刷新" />
-      <el-button :loading="loading" @click="load()">刷新</el-button>
+      <el-button @click="load()">刷新</el-button>
     </div>
 
     <el-table
-      v-loading="loading"
       :data="rows"
       stripe
       class="process-table"
@@ -114,7 +120,7 @@ onMounted(() => {
       <el-table-column label="CPU" align="center">
         <template #default="{ row }">
           <span :class="{ 'sort-active': sortKey === 'cpu' }">
-            {{ row.cpu_percent.toFixed(1) }}%
+            {{ cpuReady ? `${row.cpu_percent.toFixed(1)}%` : '采样中…' }}
           </span>
         </template>
       </el-table-column>

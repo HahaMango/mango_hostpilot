@@ -312,9 +312,21 @@ async fn system_processes(
     state.sampler.demand_processes();
     let by_mem = query.sort.as_deref() == Some("mem");
     let sort_name = if by_mem { "mem" } else { "cpu" };
-    let Some(snapshot) = state.sampler.processes().await else {
-        return Json(json!({ "sort": sort_name, "ready": false, "processes": [] }));
+    let Ok(snapshot) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        state.sampler.wait_for_processes(),
+    )
+    .await
+    else {
+        return Json(json!({
+            "sort": sort_name,
+            "ready": false,
+            "cpu_ready": false,
+            "processes": [],
+        }));
     };
+    let cpu_ready = snapshot.cpu_ready;
+    let snapshot = snapshot.rows;
     let keyword = query
         .q
         .as_deref()
@@ -364,6 +376,7 @@ async fn system_processes(
     Json(json!({
         "sort": sort_name,
         "ready": true,
+        "cpu_ready": cpu_ready,
         "processes": processes,
     }))
 }

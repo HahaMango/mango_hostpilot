@@ -650,6 +650,7 @@ dependencies = [
  "clap",
  "futures",
  "getrandom",
+ "libc",
  "rpassword",
  "rust-embed",
  "serde",

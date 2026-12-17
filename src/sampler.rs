@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, RwLock};
 
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
+const FIRST_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+static PAGE_SIZE_KB: OnceLock<u64> = OnceLock::new();
 
 #[derive(Clone)]
 pub struct ProcessRow {
@@ -16,12 +19,19 @@ pub struct ProcessRow {
     pub rss_kb: u64,
 }
 
+#[derive(Clone)]
+pub struct ProcessSnapshot {
+    pub rows: Arc<Vec<ProcessRow>>,
+    pub cpu_ready: bool,
+}
+
 pub struct Sampler {
     started: Instant,
     last_demand_ms: AtomicU64,
     wake: Notify,
+    process_ready: Notify,
     cpu_percent: RwLock<f64>,
-    processes: RwLock<Option<Arc<Vec<ProcessRow>>>>,
+    processes: RwLock<Option<ProcessSnapshot>>,
 }
 
 impl Sampler {
@@ -30,6 +40,7 @@ impl Sampler {
             started: Instant::now(),
             last_demand_ms: AtomicU64::new(0),
             wake: Notify::new(),
+            process_ready: Notify::new(),
             cpu_percent: RwLock::new(0.0),
             processes: RwLock::new(None),
         });
@@ -42,9 +53,18 @@ impl Sampler {
         *self.cpu_percent.read().await
     }
 
-    /// 进程快照；`None` 表示采样尚未就绪（刚启动或刚被唤醒，尚无差分数据）。
-    pub async fn processes(&self) -> Option<Arc<Vec<ProcessRow>>> {
-        self.processes.read().await.clone()
+    /// 等待首轮进程扫描完成；CPU 差分可能仍在采样。
+    pub async fn wait_for_processes(&self) -> ProcessSnapshot {
+        loop {
+            let notified = self.process_ready.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            if let Some(snapshot) = self.processes.read().await.clone() {
+                return snapshot;
+            }
+            notified.await;
+        }
     }
 
     /// 有客户端请求进程数据时调用：刷新最近需求时间，并唤醒采样任务。
@@ -85,7 +105,8 @@ async fn run_cpu(sampler: Arc<Sampler>) {
     }
 }
 
-/// 进程级采样：平时阻塞等待；有需求时建立基线，之后每个周期扫描一次，空闲超时后停止并释放内存。
+/// 进程级采样：平时阻塞等待；首轮扫描建立基线，短间隔后发布 CPU 差分，
+/// 正常运行时每个周期扫描一次，空闲超时后停止并释放内存。
 async fn run_processes(sampler: Arc<Sampler>) {
     loop {
         sampler.wake.notified().await;
@@ -94,8 +115,14 @@ async fn run_processes(sampler: Arc<Sampler>) {
         }
         let mut prev_total = read_cpu_times();
         let mut prev_procs = read_processes().await;
+        *sampler.processes.write().await = Some(ProcessSnapshot {
+            rows: Arc::new(process_rows(&prev_procs, None, 0)),
+            cpu_ready: false,
+        });
+        sampler.process_ready.notify_waiters();
+        let mut sample_interval = FIRST_SAMPLE_INTERVAL;
         loop {
-            tokio::time::sleep(SAMPLE_INTERVAL).await;
+            tokio::time::sleep(sample_interval).await;
             if sampler.idle_for() > IDLE_TIMEOUT {
                 break;
             }
@@ -106,31 +133,40 @@ async fn run_processes(sampler: Arc<Sampler>) {
                 (Some((t0, _)), Some((t1, _))) if t1 > t0 => t1 - t0,
                 _ => 0,
             };
-            let rows: Vec<ProcessRow> = procs
-                .iter()
-                .map(|(pid, proc)| {
-                    let cpu_percent = match prev_procs.get(pid) {
-                        Some(prev) if total_delta > 0 && proc.ticks >= prev.ticks => {
-                            (proc.ticks - prev.ticks) as f64 / total_delta as f64 * 100.0
-                        }
-                        _ => 0.0,
-                    };
-                    ProcessRow {
-                        pid: *pid,
-                        name: proc.name.clone(),
-                        state: proc.state.clone(),
-                        cpu_percent,
-                        rss_kb: proc.rss_kb,
-                    }
-                })
-                .collect();
-
-            *sampler.processes.write().await = Some(Arc::new(rows));
+            *sampler.processes.write().await = Some(ProcessSnapshot {
+                rows: Arc::new(process_rows(&procs, Some(&prev_procs), total_delta)),
+                cpu_ready: true,
+            });
             prev_total = total;
             prev_procs = procs;
+            sample_interval = SAMPLE_INTERVAL;
         }
         *sampler.processes.write().await = None;
     }
+}
+
+fn process_rows(
+    procs: &HashMap<u32, ProcSample>,
+    previous: Option<&HashMap<u32, ProcSample>>,
+    total_delta: u64,
+) -> Vec<ProcessRow> {
+    procs
+        .iter()
+        .map(|(pid, proc)| {
+            let cpu_percent = previous
+                .and_then(|previous| previous.get(pid))
+                .filter(|prev| total_delta > 0 && proc.ticks >= prev.ticks)
+                .map(|prev| (proc.ticks - prev.ticks) as f64 / total_delta as f64 * 100.0)
+                .unwrap_or(0.0);
+            ProcessRow {
+                pid: *pid,
+                name: proc.name.clone(),
+                state: proc.state.clone(),
+                cpu_percent,
+                rss_kb: proc.rss_kb,
+            }
+        })
+        .collect()
 }
 
 const CMDLINE_MAX_BYTES: u64 = 512;
@@ -193,12 +229,20 @@ fn read_process(pid: u32) -> Option<ProcSample> {
     let fields: Vec<&str> = stat.get(close + 1..)?.split_whitespace().collect();
     let state = fields.first()?.to_string();
     let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
-
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
-    let rss_kb = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))
-        .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+    let page_size_kb = *PAGE_SIZE_KB.get_or_init(|| {
+        // SAFETY: sysconf is a read-only query for the process page size.
+        let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        if page_size > 0 {
+            (page_size as u64 / 1024).max(1)
+        } else {
+            4
+        }
+    });
+    let rss_kb = fields
+        .get(21)
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|pages| *pages > 0)
+        .map(|pages| pages as u64 * page_size_kb)
         .unwrap_or(0);
 
     Some(ProcSample {

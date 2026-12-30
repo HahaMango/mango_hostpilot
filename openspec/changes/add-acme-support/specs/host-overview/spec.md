@@ -24,9 +24,9 @@
 - **THEN** 响应仍返回 200 且 `nginx.available` 为 false，不影响其他主机信息
 
 #### Scenario: acme.sh 可用
-- **WHEN** 当前 acme.sh 路径指向可执行文件且其所在目录存在 `account.conf` 与 `dnsapi/`
+- **WHEN** 当前 `acme_path` 目录下存在可执行的 `acme.sh`，且该目录存在 `account.conf` 与 `dnsapi/`
 - **THEN** 响应中的 `acme.available` 为 true
 
 #### Scenario: acme.sh 不可用
-- **WHEN** acme.sh 路径不存在、不可执行或缺少必要目录
+- **WHEN** `acme_path` 目录、`<acme_path>/acme.sh` 不存在或不可执行，或缺少必要文件/目录
 - **THEN** 响应仍返回 200 且 `acme.available` 为 false，不影响其他主机信息；前端禁用 ACME 菜单

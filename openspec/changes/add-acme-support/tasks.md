@@ -1,9 +1,9 @@
 ## 1. 配置与状态基础
 
-- [ ] 1.1 在 `src/config.rs` 增加 `acme_sh_path`（默认 `/root/.acme.sh/acme.sh`）和可选 `acme_account_email`，支持旧配置缺省、路径/邮箱校验与原子持久化。
+- [ ] 1.1 在 `src/config.rs` 增加 `acme_path`（默认 `/root/.acme.sh`，acme.sh 所在目录）和可选 `acme_account_email`，支持旧配置缺省、绝对目录校验（拒绝含空格的路径）、邮箱校验与原子持久化。
 - [ ] 1.2 在 `src/api/config.rs` 的 `GET/PATCH /api/config` 中暴露并更新新字段，保持其他字段不可读写。
 - [ ] 1.3 在 `src/state.rs` 保存 acme.sh 运行时路径、acme 操作互斥锁与有界任务表，并更新 `deploy/config.example.toml`。
-- [ ] 1.4 在 `/api/system/info` 增加 `acme.available` 探测（脚本可执行且 home 含 `account.conf`、`dnsapi/`）。
+- [ ] 1.4 在 `/api/system/info` 增加 `acme.available` 探测（`<acme_path>/acme.sh` 可执行且目录含 `account.conf`、`dnsapi/`）。
 
 ## 2. acme.sh 封装与证书扫描
 
@@ -38,7 +38,7 @@
 - [ ] 6.3 实现签发对话框与任务轮询：域名/provider/密钥类型/staging/可选安装，有限日志展示、取消、刷新恢复和中文状态提示。
 - [ ] 6.4 实现安装对话框：四路径预填、“续期后自动重载 Nginx”勾选与结果反馈。
 - [ ] 6.5 实现 DNS 凭据配置界面：provider 选择、脱敏状态、填写/清空与中文错误提示。
-- [ ] 6.6 在 HostPilot“配置”页增加 acme.sh 路径和可选账户邮箱失焦自动保存，并刷新菜单可用性。
+- [ ] 6.6 在 HostPilot“配置”页增加 acme.sh 目录和可选账户邮箱失焦自动保存，并刷新菜单可用性。
 
 ## 7. 校验与收尾
 

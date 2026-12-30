@@ -11,7 +11,7 @@ acme.sh 是一个由 shell 脚本和状态目录组成的客户端（默认 `/ro
 - 通过受控参数执行 `--install-cert`，支持安装后由 HostPilot 安全重载 Nginx，并把固定 reload 命令写入证书 conf 供自动续期复用。
 - 管理常见 DNS API provider 凭据，安全写入 `account.conf` 并只写不回显。
 - 以一次性后台任务执行 DNS-01 签发与手动续期，前端轮询状态和有限日志，支持取消与刷新恢复。
-- 运行时配置可修改 acme.sh 路径和可选账户邮箱；acme.sh 不可用时菜单禁用。
+- 运行时配置可修改 acme.sh 目录和可选账户邮箱；acme.sh 不可用时菜单禁用。
 
 **Non-Goals:**
 - 不实现自己的续期调度器；自动续期仍由 acme.sh cron 负责。
@@ -22,7 +22,7 @@ acme.sh 是一个由 shell 脚本和状态目录组成的客户端（默认 `/ro
 
 ## Decisions
 
-1. **配置项与可用性探测。** 增加 `acme_sh_path`（默认 `/root/.acme.sh/acme.sh`）和可选 `acme_account_email`。acme home 取脚本所在目录，调用时传 `--home <home>` 并设置 `HOME`。`/api/system/info` 的 `acme.available` 要求脚本存在可执行且 home 下存在 `account.conf`、`dnsapi/`；只代表可管理，不代表 cron 已安装。沿用运行时配置的旧配置回退与原子写回。
+1. **配置项与可用性探测。** 增加 `acme_path`（默认 `/root/.acme.sh`，指向 acme home 目录而非具体脚本）和可选 `acme_account_email`。脚本固定取 `<acme_path>/acme.sh`，调用时传 `--home <acme_path>`（不修改 `HOME`）；`acme_path` 含空格时拒绝。`/api/system/info` 的 `acme.available` 要求 `<acme_path>/acme.sh` 存在可执行且 `<acme_path>` 下存在 `account.conf`、`dnsapi/`；只代表可管理，不代表 cron 已安装。沿用运行时配置的旧配置回退与原子写回。
 
 2. **证书扫描而非 `acme.sh --list`。** 直接遍历 `<home>/*/` 目录，读取 `<domain>.conf` 的 `Le_*` 字段并解析 `fullchain.cer` 第一段 PEM 的有效期。到期时间用轻量 PEM/base64 + ASN.1 时间解析（避免逐证书 fork openssl，也不引入重型 X.509 crate），用现有 `chrono` 格式化。`Le_NextRenewTime` 仅作为下次续期时间展示，不代替真实到期时间。扫描数量设上限并支持分页/搜索；损坏条目跳过。`_ecc` 目录作为独立条目，显示密钥类型。绝不读取 `.key` 文件内容。
 

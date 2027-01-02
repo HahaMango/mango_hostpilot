@@ -1,3 +1,4 @@
+mod acme;
 mod api;
 mod auth;
 mod config;

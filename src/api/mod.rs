@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower_http::compression::CompressionLayer;
 
+pub mod acme;
 pub mod config;
 pub mod docker;
 pub mod nginx;
@@ -58,6 +59,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/system/metrics", get(system_metrics))
         .route("/api/system/processes", get(system_processes))
         .merge(config::routes())
+        .merge(acme::routes())
         .merge(systemd::routes())
         .merge(ports::routes())
         .merge(docker::routes())
@@ -407,6 +409,10 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
     let nginx_available = tokio::fs::metadata(nginx_path)
         .await
         .is_ok_and(|metadata| metadata.is_file());
+    let acme_path = state.acme_path.read().await.clone();
+    let acme_available = tokio::task::spawn_blocking(move || crate::acme::is_available(&acme_path))
+        .await
+        .unwrap_or(false);
 
     Json(json!({
         "hostname": hostname,
@@ -424,6 +430,9 @@ async fn system_info(State(state): State<SharedState>) -> Json<Value> {
         },
         "nginx": {
             "available": nginx_available,
+        },
+        "acme": {
+            "available": acme_available,
         },
     }))
 }

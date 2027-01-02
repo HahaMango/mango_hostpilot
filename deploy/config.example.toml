@@ -20,6 +20,12 @@ docker_api_version = "1.45"
 # Nginx 主配置文件路径（默认 /etc/nginx/nginx.conf）
 nginx_config_path = "/etc/nginx/nginx.conf"
 
+# acme.sh 所在目录（acme home，默认 /root/.acme.sh）
+acme_path = "/root/.acme.sh"
+
+# 可选：首次注册 ACME 账户使用的邮箱，留空使用 acme.sh 默认
+# acme_account_email = "admin@example.com"
+
 # 单次 Docker 请求超时（秒）；本地 unix socket 正常在毫秒级，超时说明 daemon 卡死
 docker_request_timeout_secs = 15
 

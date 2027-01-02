@@ -9,6 +9,7 @@ const MINIMAL_CONFIG: &str = r#"listen = "127.0.0.1:8080"
 username = "admin"
 password_hash = ""
 nginx_config_path = "/etc/nginx/nginx.conf"
+acme_path = "/root/.acme.sh"
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -33,6 +34,12 @@ pub struct Config {
     pub cookie_secure: bool,
     #[serde(default = "default_nginx_config_path")]
     pub nginx_config_path: String,
+    /// acme.sh 所在目录（acme home）
+    #[serde(default = "default_acme_path")]
+    pub acme_path: String,
+    /// 首次注册 ACME 账户使用的邮箱，留空使用 acme.sh 默认
+    #[serde(default)]
+    pub acme_account_email: String,
 }
 
 fn default_listen() -> String {
@@ -61,6 +68,40 @@ fn default_docker_request_timeout_secs() -> u64 {
 
 fn default_nginx_config_path() -> String {
     "/etc/nginx/nginx.conf".to_string()
+}
+
+fn default_acme_path() -> String {
+    "/root/.acme.sh".to_string()
+}
+
+pub fn validate_acme_path(value: &str) -> Result<(), String> {
+    if value.trim().is_empty()
+        || !Path::new(value).is_absolute()
+        || value.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("配置项 acme_path 必须是绝对路径且不能包含空白或控制字符".to_string());
+    }
+    Ok(())
+}
+
+pub fn validate_account_email(value: &str) -> Result<(), String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(());
+    }
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("账户邮箱格式无效".to_string());
+    }
+    let Some((local, domain)) = value.split_once('@') else {
+        return Err("账户邮箱格式无效".to_string());
+    };
+    if local.is_empty() || domain.is_empty() || domain.contains('@') || !domain.contains('.') {
+        return Err("账户邮箱格式无效".to_string());
+    }
+    if domain.starts_with('.') || domain.ends_with('.') || domain.contains("..") {
+        return Err("账户邮箱格式无效".to_string());
+    }
+    Ok(())
 }
 
 pub fn default_config_path() -> Result<PathBuf, String> {
@@ -127,13 +168,21 @@ pub fn write_password_hash(path: &Path, hash: &str) -> Result<(), String> {
     write_atomic(path, doc.to_string().as_bytes())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn write_runtime_settings(
     path: &Path,
     cookie_secure: Option<bool>,
     session_ttl_hours: Option<u64>,
     nginx_config_path: Option<String>,
+    acme_path: Option<String>,
+    acme_account_email: Option<String>,
 ) -> Result<(), String> {
-    if cookie_secure.is_none() && session_ttl_hours.is_none() && nginx_config_path.is_none() {
+    if cookie_secure.is_none()
+        && session_ttl_hours.is_none()
+        && nginx_config_path.is_none()
+        && acme_path.is_none()
+        && acme_account_email.is_none()
+    {
         return Err("至少需要提供一个可修改的配置项".to_string());
     }
     if session_ttl_hours.is_some_and(|hours| !(1..=MAX_SESSION_TTL_HOURS).contains(&hours)) {
@@ -145,6 +194,15 @@ pub fn write_runtime_settings(
         && (value.trim().is_empty() || !Path::new(value).is_absolute())
     {
         return Err("配置项 nginx_config_path 必须是非空绝对路径".to_string());
+    }
+    if let Some(value) = acme_path.as_deref() {
+        validate_acme_path(value)?;
+        if !Path::new(value).is_dir() {
+            return Err("配置项 acme_path 指向的目录不存在或不是目录".to_string());
+        }
+    }
+    if let Some(value) = acme_account_email.as_deref() {
+        validate_account_email(value)?;
     }
 
     let text = std::fs::read_to_string(path)
@@ -160,6 +218,17 @@ pub fn write_runtime_settings(
     }
     if let Some(value) = nginx_config_path {
         doc["nginx_config_path"] = toml_edit::value(value);
+    }
+    if let Some(value) = acme_path {
+        doc["acme_path"] = toml_edit::value(value);
+    }
+    if let Some(value) = acme_account_email {
+        let value = value.trim();
+        if value.is_empty() {
+            doc.remove("acme_account_email");
+        } else {
+            doc["acme_account_email"] = toml_edit::value(value);
+        }
     }
     write_atomic(path, doc.to_string().as_bytes())
 }
@@ -268,6 +337,8 @@ impl Config {
         {
             return Err("配置项 nginx_config_path 必须是非空绝对路径".to_string());
         }
+        validate_acme_path(&self.acme_path)?;
+        validate_account_email(&self.acme_account_email)?;
         Ok(())
     }
 }

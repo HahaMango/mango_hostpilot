@@ -10,6 +10,7 @@ const router = useRouter()
 const hostname = ref('')
 const dockerAvailable = ref(true)
 const nginxAvailable = ref(false)
+const acmeAvailable = ref(false)
 const collapsed = ref(localStorage.getItem('sidebar-collapsed') === '1')
 
 function toggleCollapse() {
@@ -23,6 +24,7 @@ async function loadInfo() {
     hostname.value = data.hostname
     dockerAvailable.value = Boolean(data.docker?.available)
     nginxAvailable.value = Boolean(data.nginx?.available)
+    acmeAvailable.value = Boolean(data.acme?.available)
   } catch {
     hostname.value = ''
   }
@@ -67,6 +69,7 @@ async function logout() {
           <template #title>Nginx</template>
           <el-menu-item index="/nginx/config">配置</el-menu-item>
         </el-sub-menu>
+        <el-menu-item index="/acme" :disabled="!acmeAvailable">ACME 证书</el-menu-item>
         <el-menu-item index="/processes">进程信息</el-menu-item>
         <el-menu-item index="/ports">端口信息</el-menu-item>
         <el-menu-item index="/settings">配置</el-menu-item>

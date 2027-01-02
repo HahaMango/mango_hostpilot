@@ -1,3 +1,4 @@
+use crate::acme::tasks::AcmeTaskStore;
 use crate::auth::{LoginLimiter, SessionStore};
 use crate::config::Config;
 use crate::docker::{self, DockerClient, DockerStatus};
@@ -17,6 +18,10 @@ pub struct AppState {
     pub config: Config,
     pub config_path: PathBuf,
     pub nginx_config_path: tokio::sync::RwLock<PathBuf>,
+    pub acme_path: tokio::sync::RwLock<PathBuf>,
+    pub acme_account_email: tokio::sync::RwLock<String>,
+    pub acme_lock: Arc<Mutex<()>>,
+    pub acme_tasks: Arc<std::sync::Mutex<AcmeTaskStore>>,
     pub cookie_secure: tokio::sync::RwLock<bool>,
     pub config_write_lock: Mutex<()>,
     pub password_hash: tokio::sync::RwLock<String>,
@@ -61,8 +66,14 @@ impl AppState {
         };
         let cookie_secure = config.cookie_secure;
         let nginx_config_path = PathBuf::from(&config.nginx_config_path);
+        let acme_path = PathBuf::from(&config.acme_path);
+        let acme_account_email = config.acme_account_email.trim().to_string();
         Ok(Self {
             nginx_config_path: tokio::sync::RwLock::new(nginx_config_path),
+            acme_path: tokio::sync::RwLock::new(acme_path),
+            acme_account_email: tokio::sync::RwLock::new(acme_account_email),
+            acme_lock: Arc::new(Mutex::new(())),
+            acme_tasks: Arc::new(std::sync::Mutex::new(AcmeTaskStore::new())),
             cookie_secure: tokio::sync::RwLock::new(cookie_secure),
             config_write_lock: Mutex::new(()),
             password_hash: tokio::sync::RwLock::new(config.password_hash.clone()),

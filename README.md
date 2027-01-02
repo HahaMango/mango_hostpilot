@@ -6,6 +6,7 @@ Linux 主机运维控制台：单二进制 Web 服务，把 systemd 与 Docker �
 - 单管理员登录、内存会话、CSRF 校验、登录限速。
 - systemd 单元查询/启停/自启开关/日志（历史 + SSE 实时）。
 - Docker 容器、镜像（含拉取进度）、网络、卷的查询与操作。
+- acme.sh 证书查看/安装、DNS-01 签发与续期任务、DNS API 凭据配置（可选）。
 - 无数据库、无外部中间件，运行时只依赖 Linux + systemd + Docker。
 
 ## 构建
@@ -44,6 +45,8 @@ cargo build --release --target-dir ~/.cache/hostpilot-target
 启动时若 `password_hash` 缺失、为空或为示例占位符 `$2b$12$REPLACE_ME`，按未设置口令处理；其他非法值会直接报错退出。需要自定义监听地址等其他配置时，可参考 `deploy/config.example.toml` 修改同目录的 `config.toml`。
 
 Docker 状态只在请求时实时探测（`/_ping` 与版本查询各 3 秒超时），没有后台轮询；daemon 不可用时 Docker 相关接口返回 503，恢复后自动可用，无需重启进程。单次 Docker 请求超时由 `docker_request_timeout_secs` 控制。
+
+ACME 证书功能通过 `acme_path`（默认 `/root/.acme.sh`，指向 acme home 目录，脚本固定为 `<acme_path>/acme.sh`）定位 acme.sh，可用性要求该目录下存在可执行的 `acme.sh`、`account.conf` 与 `dnsapi/`；可选 `acme_account_email` 用于首次注册 ACME 账户。自动续期仍依赖 acme.sh 自身安装的 cron 任务（root crontab 定时执行 `--cron`），HostPilot 只负责查看、手动安装/签发/续期与写入 `account.conf` 凭据，不托管续期调度；HostPilot 重启会丢失进行中的签发/续期任务，证书磁盘状态为最终事实来源。
 
 ## 安装与运行
 

@@ -8,6 +8,8 @@ interface RuntimeConfig {
   cookie_secure: boolean
   session_ttl_hours: number
   nginx_config_path: string
+  acme_path: string
+  acme_account_email: string
 }
 
 const router = useRouter()
@@ -28,6 +30,12 @@ const ttlSaving = ref(false)
 const nginxConfigPath = ref('/etc/nginx/nginx.conf')
 const savedNginxConfigPath = ref('/etc/nginx/nginx.conf')
 const nginxPathSaving = ref(false)
+const acmePath = ref('/root/.acme.sh')
+const savedAcmePath = ref('/root/.acme.sh')
+const acmePathSaving = ref(false)
+const acmeAccountEmail = ref('')
+const savedAcmeAccountEmail = ref('')
+const acmeEmailSaving = ref(false)
 
 function requestError(error: unknown) {
   const response = (error as { response?: { data?: { message?: string } } })?.response
@@ -44,6 +52,10 @@ async function loadSettings() {
     savedSessionTtlHours.value = data.session_ttl_hours
     nginxConfigPath.value = data.nginx_config_path
     savedNginxConfigPath.value = data.nginx_config_path
+    acmePath.value = data.acme_path
+    savedAcmePath.value = data.acme_path
+    acmeAccountEmail.value = data.acme_account_email ?? ''
+    savedAcmeAccountEmail.value = data.acme_account_email ?? ''
     settingsLoaded.value = true
   } catch {
     settingsError.value = '读取配置失败，请刷新页面重试'
@@ -126,6 +138,65 @@ async function saveNginxConfigPath() {
     ElMessage.error(requestError(error))
   } finally {
     nginxPathSaving.value = false
+  }
+}
+
+async function saveAcmePath() {
+  if (settingsLoading.value || acmePathSaving.value) return
+  const value = acmePath.value.trim()
+  acmePath.value = value
+  if (value === savedAcmePath.value) return
+  if (!value.startsWith('/') || /\s/.test(value)) {
+    acmePath.value = savedAcmePath.value
+    ElMessage.warning('acme.sh 目录必须是不含空格的绝对路径')
+    return
+  }
+
+  acmePathSaving.value = true
+  try {
+    const { data } = await http.patch<RuntimeConfig>(
+      '/api/config',
+      { acme_path: value },
+      { silent: true },
+    )
+    acmePath.value = data.acme_path
+    savedAcmePath.value = data.acme_path
+    await refreshSystemInfo?.()
+    ElMessage.success('acme.sh 目录已保存')
+  } catch (error) {
+    acmePath.value = savedAcmePath.value
+    ElMessage.error(requestError(error))
+  } finally {
+    acmePathSaving.value = false
+  }
+}
+
+async function saveAcmeAccountEmail() {
+  if (settingsLoading.value || acmeEmailSaving.value) return
+  const value = acmeAccountEmail.value.trim()
+  acmeAccountEmail.value = value
+  if (value === savedAcmeAccountEmail.value) return
+  if (value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    acmeAccountEmail.value = savedAcmeAccountEmail.value
+    ElMessage.warning('账户邮箱格式无效')
+    return
+  }
+
+  acmeEmailSaving.value = true
+  try {
+    const { data } = await http.patch<RuntimeConfig>(
+      '/api/config',
+      { acme_account_email: value },
+      { silent: true },
+    )
+    acmeAccountEmail.value = data.acme_account_email ?? ''
+    savedAcmeAccountEmail.value = data.acme_account_email ?? ''
+    ElMessage.success('ACME 账户邮箱已保存')
+  } catch (error) {
+    acmeAccountEmail.value = savedAcmeAccountEmail.value
+    ElMessage.error(requestError(error))
+  } finally {
+    acmeEmailSaving.value = false
   }
 }
 
@@ -234,6 +305,25 @@ async function submit() {
                   @blur="saveNginxConfigPath"
                 />
               </el-form-item>
+              <el-form-item label="acme.sh 目录">
+                <el-input
+                  v-model="acmePath"
+                  :disabled="acmePathSaving"
+                  placeholder="/root/.acme.sh"
+                  @blur="saveAcmePath"
+                />
+                <div class="muted field-hint">
+                  指向 acme home 目录（需存在 account.conf 与 dnsapi 子目录）；自动续期仍由 acme.sh 自身 cron 负责。
+                </div>
+              </el-form-item>
+              <el-form-item label="ACME 账户邮箱">
+                <el-input
+                  v-model="acmeAccountEmail"
+                  :disabled="acmeEmailSaving"
+                  placeholder="可选，留空使用 acme.sh 默认"
+                  @blur="saveAcmeAccountEmail"
+                />
+              </el-form-item>
             </el-form>
           </div>
         </div>
@@ -299,5 +389,11 @@ async function submit() {
 
 .save-error {
   color: var(--el-color-danger);
+}
+
+.field-hint {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
 }
 </style>

@@ -1,18 +1,14 @@
-use super::stream;
 use crate::errors::AppError;
 use crate::journal::{LogPage, LogsQuery, Source, history};
 use crate::state::SharedState;
-use axum::response::sse::{Event, Sse};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::{delete, get, post},
 };
-use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::convert::Infallible;
 
 pub fn routes() -> Router<SharedState> {
     Router::new()
@@ -27,7 +23,6 @@ pub fn routes() -> Router<SharedState> {
         .route("/api/docker/containers/{name}/logs", get(container_logs))
         .route("/api/docker/images", get(list_images))
         .route("/api/docker/images/{id}", delete(remove_image))
-        .route("/api/docker/images/pull/stream", get(pull_image))
         .route("/api/docker/networks", get(list_networks))
         .route("/api/docker/networks/{id}", delete(remove_network))
         .route("/api/docker/volumes", get(list_volumes))
@@ -50,11 +45,6 @@ struct RemoveContainerQuery {
 #[derive(Debug, Deserialize)]
 struct RemoveImageQuery {
     force: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
-struct PullQuery {
-    image: String,
 }
 
 async fn list_containers(
@@ -154,18 +144,6 @@ async fn remove_image(
     let docker = state.docker().await?;
     let result = crate::docker::remove_image(docker, &id, query.force.unwrap_or(false)).await?;
     Ok(Json(json!({ "deleted": result })))
-}
-
-async fn pull_image(
-    State(state): State<SharedState>,
-    Query(query): Query<PullQuery>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let image = query.image.trim().to_string();
-    if image.is_empty() {
-        return Err(AppError::bad_request("缺少 image 参数"));
-    }
-    let docker = state.docker().await?.clone();
-    Ok(stream::sse(stream::image_pull_stream(docker, image)))
 }
 
 async fn list_networks(State(state): State<SharedState>) -> Result<Json<Value>, AppError> {

@@ -5,7 +5,7 @@ Linux 主机运维控制台：单二进制 Web 服务，把 systemd 与 Docker �
 - Rust 后端（axum + bollard），前端（Vue 3 + Element Plus）在构建时内嵌进二进制。
 - 单管理员登录、内存会话、CSRF 校验、登录限速。
 - systemd 单元查询/启停/自启开关/日志（历史 + SSE 实时）。
-- Docker 容器、镜像（含拉取进度）、网络、卷的查询与操作。
+- Docker 容器、镜像、网络、卷的查询与操作。
 - acme.sh 证书查看/安装、DNS-01 签发与续期任务、DNS API 凭据配置（可选）。
 - 无数据库、无外部中间件，运行时只依赖 Linux + systemd + Docker。
 

@@ -74,11 +74,6 @@ echo "== images =="
 curl -s -b "$COOKIE" "$BASE/api/docker/images" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin)["images"]; print("count:",len(d)); print([i["tags"] for i in d][:3])'
 
-echo "== pull via SSE (hello-world) =="
-timeout 40 curl -s -N -b "$COOKIE" "$BASE/api/docker/images/pull/stream?image=hello-world:latest" > /tmp/hp-pull.txt || true
-echo "events: $(grep -c '^event:' /tmp/hp-pull.txt || true) end: $(grep -c '^event: end' /tmp/hp-pull.txt || true)"
-docker images hello-world --format '{{.Repository}}:{{.Tag}}'
-
 echo "== networks =="
 curl -s -b "$COOKIE" "$BASE/api/docker/networks" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin)["networks"]; print("count:",len(d)); print([n for n in d if n["name"]=="hp-test-net"])'

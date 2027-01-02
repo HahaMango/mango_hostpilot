@@ -23,7 +23,6 @@ pub mod config;
 pub mod docker;
 pub mod nginx;
 pub mod ports;
-pub mod stream;
 pub mod systemd;
 pub mod watch;
 
@@ -73,7 +72,6 @@ pub fn router(state: SharedState) -> Router {
             state.clone(),
             auth_middleware,
         ))
-        .layer(middleware::from_fn(sse_headers))
         .layer(middleware::from_fn_with_state(state.clone(), request_log));
 
     let assets = Router::new()
@@ -90,8 +88,7 @@ pub fn router(state: SharedState) -> Router {
 async fn request_log(State(state): State<SharedState>, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
-    let audited = path.starts_with("/api/")
-        && (method == Method::POST || path == "/api/docker/images/pull/stream");
+    let audited = path.starts_with("/api/") && method == Method::POST;
     if audited {
         let connect = req
             .extensions()
@@ -105,24 +102,6 @@ async fn request_log(State(state): State<SharedState>, req: Request, next: Next)
         tracing::info!("请求 ip={ip} user={user} {method} {path}");
     }
     next.run(req).await
-}
-
-async fn sse_headers(req: Request, next: Next) -> Response {
-    let mut response = next.run(req).await;
-    if response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("text/event-stream"))
-    {
-        response
-            .headers_mut()
-            .insert("x-accel-buffering", "no".parse().unwrap());
-        response
-            .headers_mut()
-            .insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
-    }
-    response
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {

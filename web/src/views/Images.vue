@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { http } from '@/api/http'
-import { openPullStream, type LogStreamHandle } from '@/composables/useEventStream'
 
 interface Image {
   id: string
@@ -12,10 +11,6 @@ interface Image {
 
 const images = ref<Image[]>([])
 const loading = ref(false)
-const pullName = ref('')
-const pulling = ref(false)
-const progress = ref<{ status?: string; id?: string }[]>([])
-let handle: LogStreamHandle | null = null
 
 async function load() {
   loading.value = true
@@ -39,29 +34,6 @@ function formatSize(size: number) {
   return `${value.toFixed(1)} ${units[index]}`
 }
 
-function pull() {
-  const image = pullName.value.trim()
-  if (!image || pulling.value) return
-  progress.value = []
-  pulling.value = true
-  handle = openPullStream(
-    image,
-    (item) => {
-      progress.value.push(item)
-      if (progress.value.length > 200) progress.value.splice(0, progress.value.length - 200)
-    },
-    (message) => {
-      ElMessage.error(message)
-      pulling.value = false
-    },
-    () => {
-      ElMessage.success('拉取完成')
-      pulling.value = false
-      load()
-    },
-  )
-}
-
 async function remove(image: Image) {
   const label = image.tags[0] ?? image.id.slice(0, 19)
   await ElMessageBox.confirm(`确定删除镜像 ${label}？`, '删除镜像', { type: 'warning' })
@@ -71,7 +43,6 @@ async function remove(image: Image) {
 }
 
 onMounted(load)
-onBeforeUnmount(() => handle?.close())
 </script>
 
 <template>
@@ -79,24 +50,6 @@ onBeforeUnmount(() => handle?.close())
     <div class="page-header">
       <h2>镜像</h2>
     </div>
-
-    <div class="toolbar">
-      <el-input
-        v-model="pullName"
-        placeholder="镜像名，如 nginx:latest"
-        style="width: 280px"
-        @keyup.enter="pull"
-      />
-      <el-button type="primary" :loading="pulling" @click="pull">拉取镜像</el-button>
-    </div>
-
-    <el-card v-if="pulling || progress.length" style="margin-bottom: 16px" header="拉取进度">
-      <div class="mono" style="max-height: 200px; overflow: auto">
-        <div v-for="(item, index) in progress" :key="index">
-          {{ item.id ? `[${item.id}] ` : '' }}{{ item.status }}
-        </div>
-      </div>
-    </el-card>
 
     <el-table :data="images" v-loading="loading" stripe class="list-table">
       <el-table-column label="标签" min-width="240">

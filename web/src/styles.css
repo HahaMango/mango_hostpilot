@@ -74,6 +74,17 @@ body {
   border-radius: 10px;
 }
 
+.el-checkbox {
+  --el-checkbox-input-width: 16px;
+  --el-checkbox-input-height: 16px;
+  --el-checkbox-input-border: 1.5px solid #8a8780;
+}
+
+.el-checkbox__inner::after {
+  top: 2px;
+  left: 5px;
+}
+
 .page-header {
   display: flex;
   align-items: center;

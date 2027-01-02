@@ -127,7 +127,35 @@ pub fn read_account_values(home: &Path) -> Result<HashMap<String, String>, Strin
     if text.len() > MAX_ACCOUNT_CONF_BYTES {
         return Err("account.conf 超过大小上限，无法读取".to_string());
     }
-    Ok(parse_conf(&text))
+    let mut values = parse_conf(&text);
+    // acme.sh 用 _saveaccountconf_mutable 写入 SAVED_<KEY>，而 account.conf 被 source 时
+    // 不带前缀的 <KEY> 优先级更高；这里按同样规则补齐读取视图。
+    for provider in PROVIDERS {
+        for field in provider.fields {
+            let saved_key = saved_env_key(field.env);
+            let has_plain = values
+                .get(field.env)
+                .is_some_and(|value| !value.trim().is_empty());
+            if has_plain {
+                continue;
+            }
+            if let Some(saved) = values.get(&saved_key)
+                && !saved.trim().is_empty()
+            {
+                let saved = saved.clone();
+                values.insert(field.env.to_string(), saved);
+            }
+        }
+    }
+    Ok(values)
+}
+
+fn saved_env_key(env: &str) -> String {
+    format!("SAVED_{env}")
+}
+
+fn line_defines_provider_key(line: &str, env: &str) -> bool {
+    line_defines_key(line, env) || line_defines_key(line, &saved_env_key(env))
 }
 
 pub fn provider_configured(provider: &ProviderDef, values: &HashMap<String, String>) -> bool {
@@ -191,7 +219,7 @@ pub fn save_provider(
 
     if clearing {
         for field in provider.fields {
-            lines.retain(|line| !line_defines_key(line, field.env));
+            lines.retain(|line| !line_defines_provider_key(line, field.env));
         }
     } else {
         let map = values.expect("values checked");
@@ -210,13 +238,16 @@ pub fn save_provider(
                 return Err("凭据不能包含换行或控制字符".to_string());
             }
             let quoted = shell_single_quote(value)?;
-            prepared.push((field.env, format!("{}={}", field.env, quoted)));
+            prepared.push((
+                field.env,
+                format!("{}={}", saved_env_key(field.env), quoted),
+            ));
         }
         for (env, new_line) in prepared {
             let mut replaced = false;
             let mut next_lines = Vec::with_capacity(lines.len() + 1);
             for line in lines {
-                if line_defines_key(&line, env) {
+                if line_defines_provider_key(&line, env) {
                     if !replaced {
                         next_lines.push(new_line.clone());
                         replaced = true;

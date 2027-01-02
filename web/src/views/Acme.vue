@@ -145,6 +145,7 @@ const installForm = reactive({
   fullchain_file: '',
   cert_file: '',
   ca_file: '',
+  reload: false,
 })
 
 function defaultInstallPaths(domain: string) {
@@ -152,8 +153,8 @@ function defaultInstallPaths(domain: string) {
   return {
     key_file: `/etc/nginx/ssl/${safe}.key`,
     fullchain_file: `/etc/nginx/ssl/${safe}.fullchain.pem`,
-    cert_file: `/etc/nginx/ssl/${safe}.cer`,
-    ca_file: `/etc/nginx/ssl/${safe}.ca`,
+    cert_file: '',
+    ca_file: '',
   }
 }
 
@@ -164,6 +165,7 @@ function openInstall(cert: CertInfo) {
   installForm.fullchain_file = cert.fullchain_file || defaults.fullchain_file
   installForm.cert_file = cert.cert_file || defaults.cert_file
   installForm.ca_file = cert.ca_file || defaults.ca_file
+  installForm.reload = false
   installResult.value = null
   installVisible.value = true
 }
@@ -276,6 +278,7 @@ const issueForm = reactive({
   fullchain_file: '',
   cert_file: '',
   ca_file: '',
+  reload: false,
 })
 
 function parseIssueDomains() {
@@ -291,8 +294,6 @@ function fillIssuePaths() {
   const defaults = defaultInstallPaths(domains[0] || 'example.com')
   issueForm.key_file ||= defaults.key_file
   issueForm.fullchain_file ||= defaults.fullchain_file
-  issueForm.cert_file ||= defaults.cert_file
-  issueForm.ca_file ||= defaults.ca_file
 }
 
 function openIssue() {
@@ -305,6 +306,7 @@ function openIssue() {
   issueForm.fullchain_file = ''
   issueForm.cert_file = ''
   issueForm.ca_file = ''
+  issueForm.reload = false
   issueVisible.value = true
 }
 
@@ -331,6 +333,7 @@ async function submitIssue() {
       fullchain_file: issueForm.fullchain_file,
       cert_file: issueForm.cert_file,
       ca_file: issueForm.ca_file,
+      reload: issueForm.reload,
     }
   }
   issueLoading.value = true
@@ -526,7 +529,6 @@ onBeforeUnmount(stopPolling)
             @clear="searchCerts"
           />
           <el-button @click="searchCerts">查询</el-button>
-          <el-button :loading="certsLoading" @click="loadCerts">刷新</el-button>
           <div class="toolbar-spacer" />
           <el-button type="primary" @click="openIssue">签发证书</el-button>
         </div>
@@ -610,9 +612,6 @@ onBeforeUnmount(stopPolling)
       </el-tab-pane>
 
       <el-tab-pane label="DNS 凭据" name="dns">
-        <p class="muted dns-hint">
-          凭据写入 acme.sh 的 account.conf（权限 0600），保存后不会回显完整内容；供 acme.sh 自身 cron 自动续期使用。
-        </p>
         <el-skeleton v-if="providerLoading && !providers.length" :rows="6" animated />
         <div v-else class="provider-list">
           <el-card v-for="provider in providers" :key="provider.id" class="provider-card">
@@ -684,11 +683,14 @@ onBeforeUnmount(stopPolling)
             placeholder="/etc/nginx/ssl/example.com.fullchain.pem"
           />
         </el-form-item>
-        <el-form-item label="证书路径（--cert-file）">
-          <el-input v-model="installForm.cert_file" placeholder="/etc/nginx/ssl/example.com.cer" />
+        <el-form-item label="证书路径（--cert-file，可选）">
+          <el-input v-model="installForm.cert_file" placeholder="留空不安装" />
         </el-form-item>
-        <el-form-item label="CA 证书路径（--ca-file）">
-          <el-input v-model="installForm.ca_file" placeholder="/etc/nginx/ssl/example.com.ca" />
+        <el-form-item label="CA 证书路径（--ca-file，可选）">
+          <el-input v-model="installForm.ca_file" placeholder="留空不安装" />
+        </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="installForm.reload">续期后自动重载 Nginx（nginx -s reload）</el-checkbox>
         </el-form-item>
       </el-form>
       <div v-if="installTarget?.reload_cmd" class="existing-reload muted">
@@ -757,11 +759,14 @@ onBeforeUnmount(stopPolling)
               placeholder="/etc/nginx/ssl/example.com.fullchain.pem"
             />
           </el-form-item>
-          <el-form-item label="证书路径">
-            <el-input v-model="issueForm.cert_file" placeholder="/etc/nginx/ssl/example.com.cer" />
+          <el-form-item label="证书路径（可选）">
+            <el-input v-model="issueForm.cert_file" placeholder="留空不安装" />
           </el-form-item>
-          <el-form-item label="CA 证书路径">
-            <el-input v-model="issueForm.ca_file" placeholder="/etc/nginx/ssl/example.com.ca" />
+          <el-form-item label="CA 证书路径（可选）">
+            <el-input v-model="issueForm.ca_file" placeholder="留空不安装" />
+          </el-form-item>
+          <el-form-item>
+            <el-checkbox v-model="issueForm.reload">续期后自动重载 Nginx（nginx -s reload）</el-checkbox>
           </el-form-item>
         </template>
       </el-form>
@@ -860,11 +865,6 @@ onBeforeUnmount(stopPolling)
   display: flex;
   justify-content: flex-end;
   margin-top: 14px;
-}
-
-.dns-hint {
-  margin: 0 0 14px;
-  font-size: 0.875rem;
 }
 
 .provider-list {

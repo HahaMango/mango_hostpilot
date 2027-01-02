@@ -121,8 +121,12 @@ async fn get_cert(
 struct InstallRequest {
     key_file: String,
     fullchain_file: String,
+    #[serde(default)]
     cert_file: String,
+    #[serde(default)]
     ca_file: String,
+    #[serde(default)]
+    reload: bool,
 }
 
 async fn validate_install_request(home: &FsPath, request: &InstallRequest) -> Result<(), AppError> {
@@ -131,12 +135,44 @@ async fn validate_install_request(home: &FsPath, request: &InstallRequest) -> Re
     tokio::task::spawn_blocking(move || {
         crate::acme::validate_install_path(&home, &request.key_file, "私钥目标路径")?;
         crate::acme::validate_install_path(&home, &request.fullchain_file, "完整证书链目标路径")?;
-        crate::acme::validate_install_path(&home, &request.cert_file, "证书目标路径")?;
-        crate::acme::validate_install_path(&home, &request.ca_file, "CA 证书目标路径")?;
+        for (value, label) in [
+            (&request.cert_file, "证书目标路径"),
+            (&request.ca_file, "CA 证书目标路径"),
+        ] {
+            if !value.trim().is_empty() {
+                crate::acme::validate_install_path(&home, value, label)?;
+            }
+        }
         Ok::<(), String>(())
     })
     .await
     .map_err(|_| AppError::internal("校验目标路径失败"))?
+    .map_err(AppError::bad_request)
+}
+
+async fn ensure_install_dirs(request: &InstallRequest) -> Result<(), AppError> {
+    let paths: Vec<String> = [
+        &request.key_file,
+        &request.fullchain_file,
+        &request.cert_file,
+        &request.ca_file,
+    ]
+    .into_iter()
+    .map(|value| value.trim().to_string())
+    .filter(|value| !value.is_empty())
+    .collect();
+    tokio::task::spawn_blocking(move || {
+        for path in paths {
+            let path = FsPath::new(&path);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| format!("无法创建目标目录 {}: {error}", parent.display()))?;
+            }
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|_| AppError::internal("创建目标目录失败"))?
     .map_err(AppError::bad_request)
 }
 
@@ -153,10 +189,19 @@ fn build_install_args(domain: &str, is_ecc: bool, request: &InstallRequest) -> V
     args.push(request.key_file.trim().to_string());
     args.push("--fullchain-file".to_string());
     args.push(request.fullchain_file.trim().to_string());
-    args.push("--cert-file".to_string());
-    args.push(request.cert_file.trim().to_string());
-    args.push("--ca-file".to_string());
-    args.push(request.ca_file.trim().to_string());
+    for (flag, value) in [
+        ("--cert-file", request.cert_file.trim()),
+        ("--ca-file", request.ca_file.trim()),
+    ] {
+        if !value.is_empty() {
+            args.push(flag.to_string());
+            args.push(value.to_string());
+        }
+    }
+    if request.reload {
+        args.push("--reloadcmd".to_string());
+        args.push("nginx -s reload".to_string());
+    }
     args
 }
 
@@ -187,6 +232,7 @@ async fn install_cert(
         .ok_or_else(|| AppError::not_found("证书不存在或已损坏"))?;
 
     validate_install_request(&home, &request).await?;
+    ensure_install_dirs(&request).await?;
 
     let guard = state
         .acme_lock
@@ -322,6 +368,7 @@ async fn issue_cert(
 
     if let Some(install) = &request.install {
         validate_install_request(&home, install).await?;
+        ensure_install_dirs(install).await?;
     }
 
     let home_for_read = home.clone();
